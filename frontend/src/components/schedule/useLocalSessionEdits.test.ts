@@ -5,6 +5,8 @@ import {
   buildSessionOverride,
   changedFields,
   overrideToPatch,
+  patchTargets,
+  recurringSlices,
   resolveClasses,
   revertPatchFor,
   type OverrideLookups,
@@ -244,5 +246,76 @@ describe("revertPatchFor", () => {
   it("restores every original class id, other-course turma included", () => {
     const event = sharedEvent();
     expect(revertPatchFor(event, { class_ids: ["c1"] })).toEqual({ class_ids: ["c1", "c9"] });
+  });
+});
+
+describe("recurringSlices", () => {
+  const teacher = { id: "t1", number: 1, acronym: "AB", name: "Ana" };
+  // The same class (block "b") runs all semester, but the timetable around it
+  // changes, so the API splits it over three week-blocks.
+  const blocks: WeekBlockResponse[] = [
+    {
+      weeks: ["2026-01-05", "2026-01-12"],
+      sessions: [
+        session({ id: "s1", teachers: [teacher] }),
+        session({ id: "x1", weekday: "friday" }),
+      ],
+    },
+    { weeks: ["2026-01-19"], sessions: [session({ id: "s2", teachers: [teacher] })] },
+    {
+      weeks: ["2026-01-26", "2026-02-02"],
+      sessions: [
+        session({ id: "s3", teachers: [teacher] }),
+        session({ id: "x3", start_time: 1400 }),
+      ],
+    },
+  ];
+
+  it("finds the class in every week-block it repeats in", () => {
+    expect(recurringSlices(blocks, "s2")).toEqual([
+      { sessionId: "s1", originalBlockId: "b", weeks: ["2026-01-05", "2026-01-12"] },
+      { sessionId: "s2", originalBlockId: "b", weeks: ["2026-01-19"] },
+      { sessionId: "s3", originalBlockId: "b", weeks: ["2026-01-26", "2026-02-02"] },
+    ]);
+  });
+
+  it("leaves out weeks where the class differs (another slot, teacher or room)", () => {
+    const diverged = [
+      blocks[0]!,
+      { weeks: ["2026-01-19"], sessions: [session({ id: "s2", teachers: [] })] },
+      {
+        weeks: ["2026-01-26"],
+        sessions: [session({ id: "s3", teachers: [teacher], weekday: "tuesday" })],
+      },
+    ];
+    expect(recurringSlices(diverged, "s1").map((slice) => slice.sessionId)).toEqual(["s1"]);
+  });
+
+  it("is empty for an unknown session or missing data", () => {
+    expect(recurringSlices(blocks, "ghost")).toEqual([]);
+    expect(recurringSlices(undefined, "s1")).toEqual([]);
+  });
+});
+
+describe("patchTargets", () => {
+  it("sends one request per recurring block, covering all of its weeks", () => {
+    expect(
+      patchTargets([
+        { sessionId: "s1", originalBlockId: "b", weeks: ["2026-01-05", "2026-01-12"] },
+        { sessionId: "s2", originalBlockId: "b", weeks: ["2026-01-19"] },
+      ]),
+    ).toEqual([{ sessionId: "s1", weeks: ["2026-01-05", "2026-01-12", "2026-01-19"] }]);
+  });
+
+  it("keeps identical classes from different blocks as separate requests", () => {
+    expect(
+      patchTargets([
+        { sessionId: "s1", originalBlockId: "b1", weeks: ["2026-01-05"] },
+        { sessionId: "s2", originalBlockId: "b2", weeks: ["2026-01-12"] },
+      ]),
+    ).toEqual([
+      { sessionId: "s1", weeks: ["2026-01-05"] },
+      { sessionId: "s2", weeks: ["2026-01-12"] },
+    ]);
   });
 });

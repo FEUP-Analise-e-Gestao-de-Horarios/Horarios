@@ -7,7 +7,8 @@ import EditEventDrawer from "@/components/schedule/EditEventDrawer";
 import ConflictsDrawer from "@/components/schedule/ConflictsDrawer";
 import DistributionModal from "@/components/schedule/DistributionModal";
 import ScheduleNavbar from "@/components/schedule/ScheduleNavbar";
-import { slotOverlapsMarks } from "@/components/schedule/scheduleGrid";
+import WeekScopeDialog, { type WeekScope } from "@/components/schedule/WeekScopeDialog";
+import { formatWeekRanges, slotOverlapsMarks } from "@/components/schedule/scheduleGrid";
 import { useEventUnavailability } from "@/components/schedule/useEventUnavailability";
 import { useEventEditor } from "@/components/schedule/useEventEditor";
 import {
@@ -21,10 +22,13 @@ import {
   buildSessionOverride,
   changedFields,
   overrideToPatch,
+  patchTargets,
+  recurringSlices,
   resolveClasses,
   revertPatchFor,
   useLocalSessionEdits,
   type OverrideLookups,
+  type RecurringSlice,
   type SessionOverride,
 } from "@/components/schedule/useLocalSessionEdits";
 import { useProjectAccess } from "@/api/hooks/project/access";
@@ -60,15 +64,15 @@ function slotLabel(weekday: Weekday, hhmm: number): string {
   return `${WEEKDAY_LABELS_LONG[weekday]} às ${String(Math.floor(hhmm / 100)).padStart(2, "0")}:${String(hhmm % 100).padStart(2, "0")}`;
 }
 
-// The weeks a commit should persist to on the backend: every week the event's
-// recurring block covers that's also currently selected/filtered — so moving
-// a class only affects the weeks the user is actually looking at, not every
-// week it has ever run. An empty filter means "all weeks selected".
-function weeksInScope(ev: WeekGridEvent, selectedWeeks: string[]): string[] {
-  const blockWeeks = ev.weeks ?? [];
-  if (selectedWeeks.length === 0) return blockWeeks;
-  const selected = new Set(selectedWeeks);
-  return blockWeeks.filter((week) => selected.has(week));
+// A change to one class, worked out but not yet applied: the fields that
+// differ, and the week-blocks the class repeats in — split into the ones
+// inside the current week selection and the ones outside it.
+interface ChangePlan {
+  ev: WeekGridEvent;
+  changed: SessionOverride;
+  patch: SessionPatch;
+  inView: RecurringSlice[];
+  outOfView: RecurringSlice[];
 }
 
 export default function SchedulePage() {
@@ -328,22 +332,97 @@ export default function SchedulePage() {
     });
   };
 
-  // Commits `override` for `ev`, narrowed to the fields that actually differ
-  // from it: applies them locally, PATCHes just those, and returns the undo
-  // that puts those same fields back — or null when nothing changed. Sending
-  // only what changed is what keeps a shared class's other-course turmas and
-  // subject rows intact on a save or an undo that never touched them.
-  const commitChange = (ev: WeekGridEvent, override: SessionOverride): (() => void) | null => {
+  // Sessions with committed local edits but without the open event's draft:
+  // the draft changes that session's content, which would hide the other
+  // weeks it still repeats in.
+  const committedSessions = useMemo(
+    () => applySessionOverrides(sessionsQuery.data, localEdits.overrides),
+    [sessionsQuery.data, localEdits.overrides],
+  );
+
+  // Works out a change to `ev` without applying it: `override` narrowed to
+  // the fields that actually differ (so untouched links — a shared class's
+  // other-course turmas and subject rows — are never rewritten), plus every
+  // week-block the class repeats in. Null when nothing would change.
+  const planChange = (ev: WeekGridEvent, override: SessionOverride): ChangePlan | null => {
     const changed = changedFields(ev, override);
     const patch = overrideToPatch(changed);
     if (Object.keys(patch).length === 0) return null;
-    const previous = localEdits.overrides[ev.sessionId];
-    const weeks = weeksInScope(ev, filters.selectedWeeks);
-    localEdits.commit(ev.sessionId, changed);
-    persistPatch(ev.sessionId, { ...patch, weeks });
+    const slices = recurringSlices(committedSessions, ev.sessionId);
+    // Not expected, but never lose the edit: fall back to the clicked card.
+    if (slices.length === 0) {
+      slices.push({
+        sessionId: ev.sessionId,
+        originalBlockId: ev.sessionId,
+        weeks: ev.weeks ?? [],
+      });
+    }
+    const viewed = new Set(filters.selectedWeeks);
+    const isInView = (slice: RecurringSlice) =>
+      slice.sessionId === ev.sessionId || slice.weeks.some((week) => viewed.has(week));
+    return {
+      ev,
+      changed,
+      patch,
+      inView: slices.filter(isInView),
+      outOfView: slices.filter((slice) => !isInView(slice)),
+    };
+  };
+
+  // A class moves as a whole: every week it repeats in. Only when it also
+  // runs in weeks outside the current selection is the user asked whether to
+  // change just the selected weeks or all of them. Resolves null on cancel.
+  const [scopePrompt, setScopePrompt] = useState<{
+    message: string;
+    selectedRange?: string;
+    blockRange?: string;
+    resolve: (scope: WeekScope | null) => void;
+  } | null>(null);
+  const weekRange = (slices: RecurringSlice[]): string =>
+    formatWeekRanges(
+      slices
+        .flatMap((slice) => slice.weeks)
+        .map((week) => filters.weekNumbers.get(week))
+        .filter((n): n is number => n !== undefined),
+    );
+  const chooseWeekScope = (plans: ChangePlan[]): Promise<WeekScope | null> => {
+    const partial = plans.filter((plan) => plan.outOfView.length > 0);
+    if (partial.length === 0) return Promise.resolve("block");
+    const only = plans.length === 1 ? partial[0] : undefined;
+    return new Promise((resolve) => {
+      setScopePrompt({
+        message: only
+          ? `${eventLabel(only.ev)} decorre em mais semanas do que as selecionadas.`
+          : "Algumas destas aulas decorrem em mais semanas do que as selecionadas.",
+        selectedRange: only ? weekRange(only.inView) : undefined,
+        blockRange: only ? weekRange([...only.inView, ...only.outOfView]) : undefined,
+        resolve: (scope) => {
+          setScopePrompt(null);
+          resolve(scope);
+        },
+      });
+    });
+  };
+
+  // Applies a planned change to the chosen weeks: locally on every affected
+  // week-block's session, and on the backend with one PATCH per recurring
+  // block. Returns the undo that puts those same fields back.
+  const executeChange = (plan: ChangePlan, scope: WeekScope): (() => void) => {
+    const slices = scope === "block" ? [...plan.inView, ...plan.outOfView] : plan.inView;
+    const targets = patchTargets(slices);
+    const previous = slices.map(
+      (slice) => [slice.sessionId, localEdits.overrides[slice.sessionId]] as const,
+    );
+    for (const slice of slices) localEdits.commit(slice.sessionId, plan.changed);
+    for (const target of targets) {
+      persistPatch(target.sessionId, { ...plan.patch, weeks: target.weeks });
+    }
+    const revert = revertPatchFor(plan.ev, plan.patch);
     return () => {
-      localEdits.replace(ev.sessionId, previous);
-      persistPatch(ev.sessionId, { ...revertPatchFor(ev, patch), weeks });
+      for (const [sessionId, override] of previous) localEdits.replace(sessionId, override);
+      for (const target of targets) {
+        persistPatch(target.sessionId, { ...revert, weeks: target.weeks });
+      }
     };
   };
 
@@ -359,8 +438,11 @@ export default function SchedulePage() {
   // when the click landed in a turma the event didn't already have, the
   // turma reassignment too — never any other docente/sala/uc draft that
   // might also be pending, so it can't accidentally save an unrelated
-  // unsaved field. Returns false when the placement was refused.
-  const applyPlacement = (editing: WeekGridEvent, nextState: EventDrawerFormState): boolean => {
+  // unsaved field. Resolves false when the placement was refused or cancelled.
+  const applyPlacement = async (
+    editing: WeekGridEvent,
+    nextState: EventDrawerFormState,
+  ): Promise<boolean> => {
     const nextHhmm = timeToHhmm(nextState.startTime);
     const override: SessionOverride = {
       weekday: nextState.selectedWeekday,
@@ -374,8 +456,11 @@ export default function SchedulePage() {
       });
       return false;
     }
-    const undo = commitChange(editing, override);
-    if (!undo) return true;
+    const plan = planChange(editing, override);
+    if (!plan) return true;
+    const scope = await chooseWeekScope([plan]);
+    if (!scope) return false;
+    const undo = executeChange(plan, scope);
     const warning = warningFor(editing, nextState);
     const move = `${slotLabel(editing.weekday, editing.startTime)} → ${slotLabel(nextState.selectedWeekday, nextHhmm)}`;
     notifyChange({
@@ -391,7 +476,7 @@ export default function SchedulePage() {
   // *and* their turma — a full swap, so each card actually crosses over into
   // the other's column when they belong to different classes, not just its
   // own column at a different time.
-  const swapEvents = (a: WeekGridEvent, b: WeekGridEvent) => {
+  const swapEvents = async (a: WeekGridEvent, b: WeekGridEvent) => {
     const overrideA: SessionOverride = {
       weekday: b.weekday,
       start_time: b.startTime,
@@ -408,17 +493,18 @@ export default function SchedulePage() {
       toast.error("Não é possível trocar com uma aula sem turmas.");
       return;
     }
-    const undoA = commitChange(a, overrideA);
-    const undoB = commitChange(b, overrideB);
-    if (undoA || undoB) {
+    const plans = [planChange(a, overrideA), planChange(b, overrideB)].filter(
+      (plan): plan is ChangePlan => plan !== null,
+    );
+    if (plans.length > 0) {
+      const scope = await chooseWeekScope(plans);
+      if (!scope) return;
+      const undos = plans.map((plan) => executeChange(plan, scope));
       notifyChange({
         sessionIds: [a.sessionId, b.sessionId],
         title: "Aulas trocadas",
         description: `${eventLabel(a)} (${slotLabel(a.weekday, a.startTime)}) ↔ ${eventLabel(b)} (${slotLabel(b.weekday, b.startTime)})`,
-        undo: () => {
-          undoA?.();
-          undoB?.();
-        },
+        undo: () => undos.forEach((undo) => undo()),
       });
     }
     closeEditor();
@@ -428,7 +514,7 @@ export default function SchedulePage() {
   // (first selected) needs to reach the clicked slot. Each session clamps to
   // the grid's own bounds independently, so the offset can't push one off the
   // edge even if it fits for the others.
-  const applyBulkMove = (
+  const applyBulkMove = async (
     targetWeekday: Weekday,
     targetMinutes: number,
     selected: WeekGridEvent[],
@@ -438,8 +524,7 @@ export default function SchedulePage() {
     const dayDelta = WEEKDAYS.indexOf(targetWeekday) - WEEKDAYS.indexOf(anchor.weekday);
     const minuteDelta = targetMinutes - hhmmToMinutes(anchor.startTime);
 
-    const undos: (() => void)[] = [];
-    const movedSessionIds: string[] = [];
+    const plans: ChangePlan[] = [];
     const moves: string[] = [];
 
     for (const ev of selected) {
@@ -453,23 +538,25 @@ export default function SchedulePage() {
         Math.max(MIN_PLACEMENT_MINUTES, hhmmToMinutes(ev.startTime) + minuteDelta),
       );
       const newHhmm = minutesToHhmm(newMinutes);
-      const undo = commitChange(ev, {
+      const plan = planChange(ev, {
         weekday: newWeekday,
         start_time: newHhmm,
         duration: ev.duration,
       });
-      if (!undo) continue;
-      undos.push(undo);
-      movedSessionIds.push(ev.sessionId);
+      if (!plan) continue;
+      plans.push(plan);
       moves.push(
         `${eventLabel(ev)}: ${slotLabel(ev.weekday, ev.startTime)} → ${slotLabel(newWeekday, newHhmm)}`,
       );
     }
 
-    if (undos.length > 0) {
+    if (plans.length > 0) {
+      const scope = await chooseWeekScope(plans);
+      if (!scope) return;
+      const undos = plans.map((plan) => executeChange(plan, scope));
       notifyChange({
-        sessionIds: movedSessionIds,
-        title: `${undos.length} aulas movidas`,
+        sessionIds: plans.map((plan) => plan.ev.sessionId),
+        title: `${plans.length} aulas movidas`,
         description: moves.join(" · "),
         undo: () => undos.forEach((undo) => undo()),
       });
@@ -484,13 +571,13 @@ export default function SchedulePage() {
     }
     const editing = eventEditor.isOpen ? eventEditor.editingEvent : null;
     if (editing && editing.sessionId !== clicked.sessionId) {
-      swapEvents(editing, clicked);
+      void swapEvents(editing, clicked);
       return;
     }
     openEditor(clicked);
   };
 
-  const saveEdit = () => {
+  const saveEdit = async () => {
     const editing = eventEditor.editingEvent;
     if (!editing) return;
     const override = buildSessionOverride(formState, overrideLookups, editing);
@@ -500,8 +587,12 @@ export default function SchedulePage() {
       });
       return;
     }
-    const undo = commitChange(editing, override);
-    if (undo) {
+    const plan = planChange(editing, override);
+    if (plan) {
+      const scope = await chooseWeekScope([plan]);
+      // Cancelled: keep the drawer open so the draft isn't lost.
+      if (!scope) return;
+      const undo = executeChange(plan, scope);
       const warning = warningFor(editing, formState);
       notifyChange({
         sessionIds: [editing.sessionId],
@@ -673,6 +764,15 @@ export default function SchedulePage() {
         onViewDistribution={() => setIsDistributionOpen(true)}
       />
 
+      <WeekScopeDialog
+        open={scopePrompt !== null}
+        message={scopePrompt?.message ?? ""}
+        selectedRange={scopePrompt?.selectedRange}
+        blockRange={scopePrompt?.blockRange}
+        onChoose={(scope) => scopePrompt?.resolve(scope)}
+        onCancel={() => scopePrompt?.resolve(null)}
+      />
+
       <DistributionModal
         open={isDistributionOpen}
         onClose={() => setIsDistributionOpen(false)}
@@ -705,7 +805,7 @@ export default function SchedulePage() {
           dispatch={dispatchFormAndWarn}
           placementMode={placementMode}
           onTogglePlacement={() => setPlacementMode((on) => !on)}
-          onSave={saveEdit}
+          onSave={() => void saveEdit()}
         />
         {!canShowSchedule ? (
           <div className="h-full flex items-center justify-center text-center text-gray-500 text-lg">
@@ -749,7 +849,7 @@ export default function SchedulePage() {
               placementDurationSlots={placementDurationSlots}
               onSlotClick={(weekday, minutes, turma) => {
                 if (isBulkMode) {
-                  applyBulkMove(weekday, minutes, bulkSelectedEvents);
+                  void applyBulkMove(weekday, minutes, bulkSelectedEvents);
                   return;
                 }
                 if (!eventEditor.editingEvent) return;
@@ -762,7 +862,9 @@ export default function SchedulePage() {
                 dispatchForm({ type: "placeAt", weekday, minutes, turma });
                 // One click, one change: close so a follow-up click starts a
                 // fresh selection instead of continuing to move this event.
-                if (applyPlacement(eventEditor.editingEvent, nextState)) closeEditor();
+                void applyPlacement(eventEditor.editingEvent, nextState).then((placed) => {
+                  if (placed) closeEditor();
+                });
               }}
               onEventClick={handleEventClick}
               onHorizontalScroll={() => eventEditor.setIsCollapsed(true)}

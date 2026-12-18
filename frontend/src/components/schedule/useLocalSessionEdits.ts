@@ -170,6 +170,77 @@ export function revertPatchFor(event: WeekGridEvent, patch: SessionPatch): Sessi
   return revert;
 }
 
+function contentKey(session: SessionResponse): string {
+  const ids = (items: { id: string }[]) =>
+    items
+      .map((item) => item.id)
+      .sort()
+      .join(",");
+  return [
+    session.weekday,
+    session.start_time,
+    session.duration,
+    session.type,
+    ids(session.teachers),
+    ids(session.rooms),
+    ids(session.classes),
+    ids(session.subjects),
+  ].join("|");
+}
+
+/** One week-block's share of a recurring class: its session there and the weeks it stands for. */
+export interface RecurringSlice {
+  sessionId: string;
+  originalBlockId: string;
+  weeks: string[];
+}
+
+/**
+ * Every week-block the class behind `sessionId` repeats in: one slice per
+ * block holding a session with the same content (slot, type, teachers, rooms,
+ * classes and subjects). The API returns one session per week-block, so a
+ * class that runs all semester is several sessions — moving "the class" means
+ * changing all of them, not just the one whose card was clicked.
+ */
+export function recurringSlices(
+  blocks: WeekBlockResponse[] | undefined,
+  sessionId: string,
+): RecurringSlice[] {
+  const source = blocks?.flatMap((block) => block.sessions).find((s) => s.id === sessionId);
+  if (!blocks || !source) return [];
+  const key = contentKey(source);
+  const slices: RecurringSlice[] = [];
+  for (const block of blocks) {
+    const match =
+      block.sessions.find((session) => session.id === sessionId) ??
+      block.sessions.find((session) => contentKey(session) === key);
+    if (match) {
+      slices.push({
+        sessionId: match.id,
+        originalBlockId: match.original_block_id,
+        weeks: block.weeks,
+      });
+    }
+  }
+  return slices;
+}
+
+/**
+ * The PATCH requests that cover `slices`: the backend fans one patch out
+ * across `weeks` to the sessions sharing the target's `original_block_id`,
+ * so slices of the same block collapse into a single request.
+ */
+export function patchTargets(slices: RecurringSlice[]): { sessionId: string; weeks: string[] }[] {
+  const byBlock = new Map<string, { sessionId: string; weeks: string[] }>();
+  for (const slice of slices) {
+    const target = byBlock.get(slice.originalBlockId);
+    if (target) target.weeks.push(...slice.weeks);
+    else
+      byBlock.set(slice.originalBlockId, { sessionId: slice.sessionId, weeks: [...slice.weeks] });
+  }
+  return [...byBlock.values()];
+}
+
 /** Committed session edits for the schedule page. Cleared on unmount/course change by the caller. */
 export function useLocalSessionEdits() {
   const [overrides, setOverrides] = useState<SessionOverrides>({});
