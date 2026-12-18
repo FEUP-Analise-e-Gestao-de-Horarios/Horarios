@@ -13,7 +13,7 @@ COPY frontend/ ./frontend/
 RUN cd frontend && npm run build
 
 # ── Stage 2: Production backend ───────────────────────────────────────────────
-FROM python:3.14-slim
+FROM python:3.15-slim
 
 COPY --from=ghcr.io/astral-sh/uv:0.11.3 /uv /uvx /bin/
 
