@@ -1,4 +1,4 @@
-FROM python:3.14-slim
+FROM python:3.15-slim
 
 RUN useradd --uid 1000 --create-home appuser
 COPY --from=ghcr.io/astral-sh/uv:0.11.3 /uv /uvx /bin/
