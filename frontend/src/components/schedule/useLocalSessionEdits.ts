@@ -137,6 +137,23 @@ export function changedFields(event: WeekGridEvent, override: SessionOverride): 
 }
 
 /**
+ * The overrides that swap two classes: each takes the other's day, start time
+ * and turmas. Duration is deliberately left out — a class keeps its own
+ * length wherever it lands, so a swap never changes how long either one is.
+ */
+export function swapOverrides(
+  a: WeekGridEvent,
+  b: WeekGridEvent,
+): [SessionOverride, SessionOverride] {
+  const takeSlotOf = (other: WeekGridEvent): SessionOverride => ({
+    weekday: other.weekday,
+    start_time: other.startTime,
+    classes: other.classes ?? [],
+  });
+  return [takeSlotOf(b), takeSlotOf(a)];
+}
+
+/**
  * Translates a local SessionOverride (entity objects) into the id-based
  * SessionPatch shape the backend expects — only the fields the override
  * actually set, so a partial local commit stays a partial PATCH.

@@ -26,6 +26,7 @@ import {
   recurringSlices,
   resolveClasses,
   revertPatchFor,
+  swapOverrides,
   useLocalSessionEdits,
   type OverrideLookups,
   type RecurringSlice,
@@ -473,22 +474,11 @@ export default function SchedulePage() {
   };
 
   // Clicking a second, different event while one is open trades their slots
-  // *and* their turma — a full swap, so each card actually crosses over into
-  // the other's column when they belong to different classes, not just its
-  // own column at a different time.
+  // *and* their turma — so each card actually crosses over into the other's
+  // column when they belong to different classes, not just its own column at
+  // a different time. Each class keeps its own length.
   const swapEvents = async (a: WeekGridEvent, b: WeekGridEvent) => {
-    const overrideA: SessionOverride = {
-      weekday: b.weekday,
-      start_time: b.startTime,
-      duration: b.duration,
-      classes: b.classes ?? [],
-    };
-    const overrideB: SessionOverride = {
-      weekday: a.weekday,
-      start_time: a.startTime,
-      duration: a.duration,
-      classes: a.classes ?? [],
-    };
+    const [overrideA, overrideB] = swapOverrides(a, b);
     if (leavesNoTurmas(a, overrideA) || leavesNoTurmas(b, overrideB)) {
       toast.error("Não é possível trocar com uma aula sem turmas.");
       return;

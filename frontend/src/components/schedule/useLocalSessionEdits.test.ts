@@ -9,6 +9,7 @@ import {
   recurringSlices,
   resolveClasses,
   revertPatchFor,
+  swapOverrides,
   type OverrideLookups,
 } from "./useLocalSessionEdits";
 import type { EventDrawerFormState } from "./useEventDrawerForm";
@@ -317,5 +318,32 @@ describe("patchTargets", () => {
       { sessionId: "s1", weeks: ["2026-01-05"] },
       { sessionId: "s2", weeks: ["2026-01-12"] },
     ]);
+  });
+});
+
+describe("swapOverrides", () => {
+  const lecture = sharedEvent({ sessionId: "a", weekday: "monday", startTime: 800, duration: 4 });
+  const practical = sharedEvent({
+    sessionId: "b",
+    weekday: "thursday",
+    startTime: 1400,
+    duration: 2,
+    classes: [ownClass],
+  });
+
+  it("trades day, start time and turmas", () => {
+    const [forLecture, forPractical] = swapOverrides(lecture, practical);
+    expect(forLecture).toEqual({ weekday: "thursday", start_time: 1400, classes: [ownClass] });
+    expect(forPractical).toEqual({
+      weekday: "monday",
+      start_time: 800,
+      classes: [ownClass, otherCourseClass],
+    });
+  });
+
+  it("never changes either class's duration", () => {
+    const [forLecture, forPractical] = swapOverrides(lecture, practical);
+    expect(overrideToPatch(changedFields(lecture, forLecture))).not.toHaveProperty("duration");
+    expect(overrideToPatch(changedFields(practical, forPractical))).not.toHaveProperty("duration");
   });
 });
