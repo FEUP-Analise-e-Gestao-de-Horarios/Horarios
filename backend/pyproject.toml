@@ -1,7 +1,7 @@
 [project]
 name = "horarios-backend"
 version = "0.1.0"
-requires-python = ">=3.14"
+requires-python = ">=3.15"
 dependencies = [
     "beautifulsoup4==4.15.0",
     "daphne==4.2.3",
