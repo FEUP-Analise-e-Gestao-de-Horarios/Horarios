@@ -93,7 +93,7 @@ def forgot_password(request) -> JsonResponse:
         email = EmailMessage(
             email_subject,
             email_message,
-            base.EMAIL_HOST_USER,
+            base.EMAIL_SENDER,
             [email_addr],
         )
         email.fail_silently = True
