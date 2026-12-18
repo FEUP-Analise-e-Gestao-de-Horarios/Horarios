@@ -20,7 +20,7 @@ from typing import Self
 
 import pytest
 from django.test import Client
-from pytest_django.fixtures import SettingsWrapper
+from pytest_django import Settings
 
 from src.projects.models import Project
 from src.projects.projects_db.paths import general_db, project_dir
@@ -60,7 +60,7 @@ def no_ingestion_thread(monkeypatch: pytest.MonkeyPatch) -> list:
 
 
 @pytest.fixture
-def db_path(settings: SettingsWrapper, tmp_path: Path) -> Path:
+def db_path(settings: Settings, tmp_path: Path) -> Path:
     """Point the project-DB root at an isolated tmp dir for create/delete."""
     settings.PROJECTS_DB_PATH = tmp_path
     return tmp_path
