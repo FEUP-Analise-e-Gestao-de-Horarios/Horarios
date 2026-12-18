@@ -19,7 +19,7 @@
     "@tanstack/react-virtual": "3.14.34",
     "lucide-react": "1.90.0",
     "react": "19.3.1",
-    "react-dom": "19.2.8",
+    "react-dom": "19.3.1",
     "react-router-dom": "7.18.7",
     "sonner": "^2.0.8"
   },
@@ -28,7 +28,7 @@
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "26.6.12",
     "@types/react": "19.3.3",
-    "@types/react-dom": "19.2.3",
+    "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
     "eslint": "9.39.4",
     "eslint-config-prettier": "10.2.0",
