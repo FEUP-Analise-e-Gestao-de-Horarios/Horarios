@@ -7,7 +7,10 @@ import {
   computeRowHeights,
   computeRowOccupancy,
   computeValidPlacementSlots,
+  fitsInDay,
   formatWeekRanges,
+  gridStartFor,
+  latestStartMinutes,
   placeEventsOnGrid,
   slotOverlapsMarks,
   toContiguousRuns,
@@ -511,5 +514,31 @@ describe("computeColumnWidths", () => {
   it("collapses a fully empty day to its label width, split across columns", () => {
     // 2 turmas, one fully empty day; 40px label width / 2 columns = 20px each.
     expect(computeColumnWidths([0, 0], 2, null, 64, 32, 40)).toEqual(["20px", "20px"]);
+  });
+});
+
+describe("day bounds", () => {
+  it("lets a class start no later than its own length allows before 20:00", () => {
+    expect(latestStartMinutes(1)).toBe(19 * 60 + 30);
+    expect(latestStartMinutes(4)).toBe(18 * 60);
+  });
+
+  it("accepts 07:00 starts and rejects anything earlier or ending after 20:00", () => {
+    expect(fitsInDay(7 * 60, 2)).toBe(true);
+    expect(fitsInDay(6 * 60 + 30, 2)).toBe(false);
+    expect(fitsInDay(18 * 60, 4)).toBe(true);
+    expect(fitsInDay(18 * 60 + 30, 4)).toBe(false);
+  });
+});
+
+describe("gridStartFor", () => {
+  it("keeps the 08:00 default when no class starts before it", () => {
+    expect(gridStartFor([])).toBe(800);
+    expect(gridStartFor([{ startTime: 800 }, { startTime: 1430 }])).toBe(800);
+  });
+
+  it("pulls the start back to the whole hour of an earlier class", () => {
+    expect(gridStartFor([{ startTime: 730 }, { startTime: 1000 }])).toBe(700);
+    expect(gridStartFor([{ startTime: 700 }])).toBe(700);
   });
 });

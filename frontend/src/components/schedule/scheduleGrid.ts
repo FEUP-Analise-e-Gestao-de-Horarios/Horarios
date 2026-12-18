@@ -5,6 +5,44 @@ import type { WeekGridEvent } from "./WeekGrid";
 
 const SLOT_MINUTES = 30;
 
+/** Earliest a class may start (07:00), in minutes since midnight. */
+export const DAY_START_MINUTES = 7 * 60;
+/** Latest a class may end (20:00), in minutes since midnight. */
+export const DAY_END_MINUTES = 20 * 60;
+/**
+ * Where the schedule grid starts by default (HHMM). Later than
+ * `DAY_START_MINUTES` on purpose: the 07:00 rows are usually empty, so they
+ * only appear once a class actually sits there — see `gridStartFor`.
+ */
+export const GRID_DEFAULT_START_HHMM = 800;
+
+/** Latest start (minutes since midnight) that still lets a class of `durationSlots` end in time. */
+export function latestStartMinutes(durationSlots: number): number {
+  return DAY_END_MINUTES - Math.max(1, durationSlots) * SLOT_MINUTES;
+}
+
+/** Whether a class of `durationSlots` starting at `startMinutes` stays within the day's bounds. */
+export function fitsInDay(startMinutes: number, durationSlots: number): boolean {
+  return startMinutes >= DAY_START_MINUTES && startMinutes <= latestStartMinutes(durationSlots);
+}
+
+/**
+ * The start (HHMM) the schedule grid needs so that no class is left above its
+ * first row: the default, pulled back to the whole hour of the earliest class
+ * when one starts before it.
+ */
+export function gridStartFor(
+  events: Pick<WeekGridEvent, "startTime">[],
+  defaultStartHhmm: number = GRID_DEFAULT_START_HHMM,
+): number {
+  let start = hhmmToMinutes(defaultStartHhmm);
+  for (const ev of events) {
+    const eventStart = hhmmToMinutes(ev.startTime);
+    if (eventStart < start) start = Math.floor(eventStart / 60) * 60;
+  }
+  return minutesToHhmm(Math.max(0, start));
+}
+
 /** Quadratic-bezier path linking two segment points of the same event (#20). */
 export function buildArcPath(x1: number, y1: number, x2: number, y2: number, minPeakY = 0): string {
   // Shallow bow: enough to clear the card tops, never so tall it reaches the

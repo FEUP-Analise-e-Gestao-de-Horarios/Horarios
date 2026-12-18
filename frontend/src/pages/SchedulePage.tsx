@@ -8,7 +8,14 @@ import ConflictsDrawer from "@/components/schedule/ConflictsDrawer";
 import DistributionModal from "@/components/schedule/DistributionModal";
 import ScheduleNavbar from "@/components/schedule/ScheduleNavbar";
 import WeekScopeDialog, { type WeekScope } from "@/components/schedule/WeekScopeDialog";
-import { formatWeekRanges, slotOverlapsMarks } from "@/components/schedule/scheduleGrid";
+import {
+  DAY_START_MINUTES,
+  fitsInDay,
+  formatWeekRanges,
+  gridStartFor,
+  latestStartMinutes,
+  slotOverlapsMarks,
+} from "@/components/schedule/scheduleGrid";
 import { useEventUnavailability } from "@/components/schedule/useEventUnavailability";
 import { useEventEditor } from "@/components/schedule/useEventEditor";
 import {
@@ -52,10 +59,6 @@ import { useProjectConflicts } from "@/api/hooks/project/conflicts";
 import { useProjectYear } from "@/api/hooks/project/year";
 import { hhmmToMinutes, minutesToHhmm, timeToHhmm } from "@/utils/time";
 import { WEEKDAYS, WEEKDAY_LABELS_LONG, WEEKDAY_LABELS_UPPER } from "@/utils/weekdays";
-
-// Same bounds the drawer's own time field clamps to.
-const MIN_PLACEMENT_MINUTES = 7 * 60;
-const MAX_PLACEMENT_MINUTES = 19 * 60 + 30;
 
 function eventLabel(ev: WeekGridEvent): string {
   return ev.title ?? ev.uc ?? "Aula";
@@ -483,6 +486,22 @@ export default function SchedulePage() {
       toast.error("Não é possível trocar com uma aula sem turmas.");
       return;
     }
+    // Each class keeps its own length, so the longer one may not fit where the
+    // shorter one was — refuse rather than save a class that ends after 20:00.
+    const landings: [WeekGridEvent, WeekGridEvent][] = [
+      [a, b],
+      [b, a],
+    ];
+    const overflow = landings.find(
+      ([moved, into]) => !fitsInDay(hhmmToMinutes(into.startTime), moved.duration),
+    );
+    if (overflow) {
+      const [moved, into] = overflow;
+      toast.error("Não é possível trocar estas aulas.", {
+        description: `${eventLabel(moved)} não cabe no horário a partir de ${slotLabel(into.weekday, into.startTime)}.`,
+      });
+      return;
+    }
     const plans = [planChange(a, overrideA), planChange(b, overrideB)].filter(
       (plan): plan is ChangePlan => plan !== null,
     );
@@ -502,8 +521,9 @@ export default function SchedulePage() {
 
   // Moves every selected session by the same day/time offset the anchor
   // (first selected) needs to reach the clicked slot. Each session clamps to
-  // the grid's own bounds independently, so the offset can't push one off the
-  // edge even if it fits for the others.
+  // the day's bounds independently — its start no earlier than 07:00, its end
+  // no later than 20:00 — so the offset can't push one off the edge even if
+  // it fits for the others.
   const applyBulkMove = async (
     targetWeekday: Weekday,
     targetMinutes: number,
@@ -523,9 +543,11 @@ export default function SchedulePage() {
         Math.max(0, WEEKDAYS.indexOf(ev.weekday) + dayDelta),
       );
       const newWeekday = WEEKDAYS[dayIndex]!;
+      // The latest start depends on the class's own length, so a long class
+      // is held back far enough to still end by the end of the day.
       const newMinutes = Math.min(
-        MAX_PLACEMENT_MINUTES,
-        Math.max(MIN_PLACEMENT_MINUTES, hhmmToMinutes(ev.startTime) + minuteDelta),
+        latestStartMinutes(ev.duration),
+        Math.max(DAY_START_MINUTES, hhmmToMinutes(ev.startTime) + minuteDelta),
       );
       const newHhmm = minutesToHhmm(newMinutes);
       const plan = planChange(ev, {
@@ -632,6 +654,14 @@ export default function SchedulePage() {
     selectedYearWeeks: overriddenSessions,
     hasSaturdaySessions,
   });
+
+  // The grid starts at 08:00 to avoid two mostly-empty rows, but a class may
+  // start as early as 07:00 — so pull the start back whenever one does, and
+  // nothing is ever left hidden above the first row.
+  const gridStartHhmm = useMemo(
+    () => gridStartFor(filters.scheduleEvents),
+    [filters.scheduleEvents],
+  );
 
   const bulkSelectedEvents = useMemo(
     () =>
@@ -818,7 +848,7 @@ export default function SchedulePage() {
               events={filters.scheduleEvents}
               marks={unavailabilityMarks}
               emptyMessage="Sem eventos para mostrar"
-              startTime={800}
+              startTime={gridStartHhmm}
               endTime={1930}
               weekdayLabels={WEEKDAYS.map((weekday) => WEEKDAY_LABELS_UPPER[weekday])}
               turmaShifts={filters.turmaShifts}
