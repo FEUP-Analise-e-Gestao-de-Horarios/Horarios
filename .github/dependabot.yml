@@ -1,61 +1,61 @@
-# Dependabot version updates are disabled.
-# To re-enable them, uncomment everything below this header.
+version: 2
 
-# version: 2
+# Dependabot version updates are disabled via "open-pull-requests-limit: 0"
+# (security updates are unaffected). To re-enable them, remove those lines.
+#
+# Schedule: 08:00 UTC on the first Monday of every month ("1#1" = first Monday).
+# Cooldown: skip versions released less than 7 days ago (security updates are exempt).
+updates:
+  - package-ecosystem: "uv"
+    directory: "/backend"
+    open-pull-requests-limit: 0
+    schedule:
+      interval: "cron"
+      cronjob: "0 8 * * 1#1"
+    cooldown:
+      default-days: 7
 
-# # Schedule: 08:00 UTC on the first Monday of every month ("1#1" = first Monday).
-# # Cooldown: skip versions released less than 7 days ago (security updates are exempt).
-# updates:
-#   - package-ecosystem: "uv"
-#     directory: "/backend"
-#     open-pull-requests-limit: 100
-#     schedule:
-#       interval: "cron"
-#       cronjob: "0 8 * * 1#1"
-#     cooldown:
-#       default-days: 7
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    open-pull-requests-limit: 0
+    schedule:
+      interval: "cron"
+      cronjob: "0 8 * * 1#1"
+    cooldown:
+      default-days: 7
 
-#   - package-ecosystem: "npm"
-#     directory: "/frontend"
-#     open-pull-requests-limit: 100
-#     schedule:
-#       interval: "cron"
-#       cronjob: "0 8 * * 1#1"
-#     cooldown:
-#       default-days: 7
+  - package-ecosystem: "docker"
+    directory: "/"
+    open-pull-requests-limit: 0
+    schedule:
+      interval: "cron"
+      cronjob: "0 8 * * 1#1"
+    cooldown:
+      default-days: 7
 
-#   - package-ecosystem: "docker"
-#     directory: "/"
-#     open-pull-requests-limit: 100
-#     schedule:
-#       interval: "cron"
-#       cronjob: "0 8 * * 1#1"
-#     cooldown:
-#       default-days: 7
+  - package-ecosystem: "docker"
+    directory: "/backend"
+    open-pull-requests-limit: 0
+    schedule:
+      interval: "cron"
+      cronjob: "0 8 * * 1#1"
+    cooldown:
+      default-days: 7
 
-#   - package-ecosystem: "docker"
-#     directory: "/backend"
-#     open-pull-requests-limit: 100
-#     schedule:
-#       interval: "cron"
-#       cronjob: "0 8 * * 1#1"
-#     cooldown:
-#       default-days: 7
+  - package-ecosystem: "docker"
+    directory: "/frontend"
+    open-pull-requests-limit: 0
+    schedule:
+      interval: "cron"
+      cronjob: "0 8 * * 1#1"
+    cooldown:
+      default-days: 7
 
-#   - package-ecosystem: "docker"
-#     directory: "/frontend"
-#     open-pull-requests-limit: 100
-#     schedule:
-#       interval: "cron"
-#       cronjob: "0 8 * * 1#1"
-#     cooldown:
-#       default-days: 7
-
-#   - package-ecosystem: "github-actions"
-#     directory: "/"
-#     open-pull-requests-limit: 100
-#     schedule:
-#       interval: "cron"
-#       cronjob: "0 8 * * 1#1"
-#     cooldown:
-#       default-days: 7
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    open-pull-requests-limit: 0
+    schedule:
+      interval: "cron"
+      cronjob: "0 8 * * 1#1"
+    cooldown:
+      default-days: 7
