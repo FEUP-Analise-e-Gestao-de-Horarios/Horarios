@@ -23,7 +23,7 @@ export interface SessionResponse extends SessionBase {
   rooms: RoomBase[];
 }
 
-// -- Update (contract C1) --------------------------------------------------
+// -- Update ----------------------------------------------------------------
 /** PATCH body for /api/projects/<pid>/sessions/<sid> — send only changed fields. */
 export interface SessionPatch {
   weekday?: Weekday;

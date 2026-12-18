@@ -265,7 +265,7 @@ export default function SchedulePage() {
     [teachers, rooms, selectedYearDetail],
   );
 
-  // Persists a commit to the real backend (contract C1). A no-op while
+  // Persists a commit to the real backend. A no-op while
   // FLAGS.sessionMutations is off — the local-edit layer above is already
   // the source of truth for the live preview either way, so this is purely
   // about making the change stick past a refresh once the endpoint exists.

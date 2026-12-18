@@ -1,4 +1,4 @@
-"""Integration tests for the session PATCH endpoint (contract C1).
+"""Integration tests for the session PATCH endpoint.
 
 ``PATCH /api/projects/<pk>/sessions/<sid>`` — partial update of a single
 session's weekday/start_time/duration/teachers/rooms/classes/subject, with an

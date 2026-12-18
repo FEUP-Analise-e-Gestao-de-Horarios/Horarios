@@ -22,7 +22,7 @@ class SessionsResponse(BaseModel):
     blocks: list[WeekBlock]
 
 
-# -- Update (contract C1) -----------------------------------------------
+# -- Update -------------------------------------------------------------
 class SessionPatchRequest(BaseModel):
     """PATCH body for a single session. Omitted fields are left unchanged.
 

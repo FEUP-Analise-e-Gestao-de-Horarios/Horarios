@@ -1,7 +1,7 @@
 // -- Base ----------------------------------------------------------------
 export interface ConflictRecord {
   id: string;
-  /** Bare session ids (contract C2) — matched against WeekGridEvent.sessionId. */
+  /** Bare session ids — matched against WeekGridEvent.sessionId. */
   event_ids: string[];
   event_names: string[];
   day: string;
@@ -13,7 +13,7 @@ export interface ConflictRecord {
   ignored: boolean;
 }
 
-/** Which slice of conflicts to fetch (contract C2 `scope` query param). */
+/** Which slice of conflicts to fetch (the `scope` query param). */
 export type ConflictScope = "year" | "mine" | "all";
 
 // -- List payload --------------------------------------------------------
@@ -22,7 +22,7 @@ export interface ConflictsListPayload {
   count: number;
 }
 
-// -- Ignore (contract C3) --------------------------------------------------
+// -- Ignore ----------------------------------------------------------------
 export interface ConflictIgnoredResult {
   id: string;
   ignored: boolean;
