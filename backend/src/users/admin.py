@@ -91,7 +91,7 @@ class CustomUserAdmin(UserAdmin):
             email = EmailMessage(
                 email_subject,
                 email_message,
-                base.EMAIL_HOST_USER,
+                base.EMAIL_SENDER,
                 [users.email],
             )
             email.fail_silently = True
