@@ -7,12 +7,12 @@ import type {
 
 /**
  * In-memory stand-ins for the backend endpoints that don't exist yet
- * (contracts C2/C3). Hooks route here while the matching flag in
+ * (conflicts list and ignore). Hooks route here while the matching flag in
  * `@/config/featureFlags` is off. Once the real endpoint ships, nothing in
  * this module is referenced for that feature and it can be deleted piecemeal.
  */
 
-// -- Conflicts (C2/C3) -------------------------------------------------------
+// -- Conflicts ---------------------------------------------------------------
 
 type ConflictSeed = Omit<ConflictRecord, "ignored" | "year_id"> & {
   /** Which scopes surface this seed; "year" seeds adopt the caller's yearId. */
@@ -21,7 +21,7 @@ type ConflictSeed = Omit<ConflictRecord, "ignored" | "year_id"> & {
 
 // Placeholder records: real session ids are unknowable statically, so cards
 // built from these won't match grid events — good enough to exercise drawer
-// layout, scope tabs and the ignore flow until contract C2 lands.
+// layout, scope tabs and the ignore flow until the conflicts endpoint lands.
 const CONFLICT_SEEDS: ConflictSeed[] = [
   {
     id: "mock-cf-1",

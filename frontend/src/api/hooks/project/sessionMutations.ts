@@ -6,7 +6,7 @@ import type { ApiResponse } from "@/types/api";
 import type { SessionPatch, SessionResponse } from "@/types/project/sessions";
 
 /**
- * Move/edit a session (contract C1). While `FLAGS.sessionMutations` is off the
+ * Move/edit a session. While `FLAGS.sessionMutations` is off the
  * mutation resolves with null and persists nothing — unsaved changes live in
  * the local-edit layer (`useLocalSessionEdits`) instead, so callers share one
  * code path before and after the endpoint ships.
@@ -23,7 +23,7 @@ export function useUpdateSession(projectId: string) {
     }): Promise<SessionResponse | null> => {
       if (!FLAGS.sessionMutations) return null;
       const res = await api.patch<ApiResponse<SessionResponse>>(
-        `/api/projects/${projectId}/sessions/${sessionId}/`,
+        `/api/projects/${projectId}/sessions/${sessionId}`,
         patch,
       );
       return res.data;

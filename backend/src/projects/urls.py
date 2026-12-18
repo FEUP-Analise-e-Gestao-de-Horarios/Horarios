@@ -13,7 +13,7 @@ from src.projects.views.parallel_blocks import (
 )
 from src.projects.views.project import ProjectsView, ProjectView
 from src.projects.views.rooms import ProjectRoomsView, ProjectRoomView
-from src.projects.views.sessions import ProjectSessionsView
+from src.projects.views.sessions import ProjectSessionsView, ProjectSessionView
 from src.projects.views.stats import ProjectStatsView
 from src.projects.views.subjects import ProjectSubjectsView, ProjectSubjectView
 from src.projects.views.teachers import ProjectTeachersView, ProjectTeacherView
@@ -53,6 +53,7 @@ class_patterns = [
 
 session_patterns = [
     path("", ProjectSessionsView.as_view()),
+    path("<uuid:session_id>", ProjectSessionView.as_view()),
 ]
 
 parallel_block_group_patterns = [

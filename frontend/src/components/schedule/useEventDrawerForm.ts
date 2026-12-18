@@ -1,15 +1,16 @@
 import { useReducer } from "react";
 import type { Weekday } from "@/types/project/weekday";
 import { hhmmToMinutes, minutesToTime } from "@/utils/time";
+import { DAY_END_MINUTES, DAY_START_MINUTES, latestStartMinutes } from "./scheduleGrid";
 import type { WeekGridEvent } from "./WeekGrid";
 
 const SLOT_MINUTES = 30;
-const MIN_TIME_MINUTES = 7 * 60;
-const MAX_END_MINUTES = 20 * 60;
-// A class needs at least one slot before the grid ends, so it can't start later
-// than 19:30.
-const MAX_START_MINUTES = MAX_END_MINUTES - SLOT_MINUTES;
+const MIN_TIME_MINUTES = DAY_START_MINUTES;
+const MAX_END_MINUTES = DAY_END_MINUTES;
 const MIN_DURATION_SLOTS = 1;
+// A class needs at least one slot before the day ends, so it can't start later
+// than 19:30.
+const MAX_START_MINUTES = latestStartMinutes(MIN_DURATION_SLOTS);
 
 function clampTimeMinutes(totalMinutes: number): number {
   return Math.max(MIN_TIME_MINUTES, Math.min(MAX_START_MINUTES, totalMinutes));
@@ -80,7 +81,8 @@ export type EventDrawerFormAction =
   | { type: "shiftDuration"; delta: number }
   | { type: "toggleDocente"; id: string }
   | { type: "toggleSala"; id: string }
-  | { type: "setTurmas"; value: string[] };
+  | { type: "setTurmas"; value: string[] }
+  | { type: "placeAt"; weekday: Weekday; minutes: number; turma?: string };
 
 export function getInitialEventDrawerFormState(event?: WeekGridEvent | null): EventDrawerFormState {
   if (event) {
@@ -151,6 +153,17 @@ export function eventDrawerFormReducer(
       };
     case "setTurmas":
       return { ...state, selectedTurmasOverride: action.value };
+    case "placeAt": {
+      const startTime = minutesToTime(clampTimeMinutes(action.minutes));
+      // Clicking inside a turma the event already spans just moves it in
+      // time; clicking a turma it doesn't have reassigns it to that one
+      // class alone — a deliberate move, not a multi-turma split.
+      const selectedTurmasOverride =
+        action.turma && !state.selectedTurmasOverride.includes(action.turma)
+          ? [action.turma]
+          : state.selectedTurmasOverride;
+      return { ...state, selectedWeekday: action.weekday, startTime, selectedTurmasOverride };
+    }
   }
 }
 
