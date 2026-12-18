@@ -23,7 +23,7 @@ export function useUpdateSession(projectId: string) {
     }): Promise<SessionResponse | null> => {
       if (!FLAGS.sessionMutations) return null;
       const res = await api.patch<ApiResponse<SessionResponse>>(
-        `/api/projects/${projectId}/sessions/${sessionId}/`,
+        `/api/projects/${projectId}/sessions/${sessionId}`,
         patch,
       );
       return res.data;

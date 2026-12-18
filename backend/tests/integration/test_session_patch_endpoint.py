@@ -1,6 +1,6 @@
 """Integration tests for the session PATCH endpoint (contract C1).
 
-``PATCH /api/projects/<pk>/sessions/<sid>/`` — partial update of a single
+``PATCH /api/projects/<pk>/sessions/<sid>`` — partial update of a single
 session's weekday/start_time/duration/teachers/rooms/classes/subject, with an
 optional ``weeks`` fan-out to every sibling sharing the target's
 ``original_block_id``.
@@ -31,7 +31,7 @@ from tests.factories import (
 
 
 def _url(project_id: int, session_id: object) -> str:
-    return f"/api/projects/{project_id}/sessions/{session_id}/"
+    return f"/api/projects/{project_id}/sessions/{session_id}"
 
 
 def _patch(client: Client, url: str, body: dict) -> object:

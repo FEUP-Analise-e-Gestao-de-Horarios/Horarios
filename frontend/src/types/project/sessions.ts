@@ -24,7 +24,7 @@ export interface SessionResponse extends SessionBase {
 }
 
 // -- Update (contract C1) --------------------------------------------------
-/** PATCH body for /api/projects/<pid>/sessions/<sid>/ — send only changed fields. */
+/** PATCH body for /api/projects/<pid>/sessions/<sid> — send only changed fields. */
 export interface SessionPatch {
   weekday?: Weekday;
   /** HHMM encoding, same as SessionBase.start_time. */

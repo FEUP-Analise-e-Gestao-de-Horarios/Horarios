@@ -12,7 +12,7 @@ function envFlag(value: unknown, fallback: boolean): boolean {
 }
 
 export const FLAGS = {
-  /** C1 — PATCH /api/projects/<pid>/sessions/<sid>/ — now live on the backend. */
+  /** C1 — PATCH /api/projects/<pid>/sessions/<sid> — now live on the backend. */
   sessionMutations: envFlag(import.meta.env.VITE_FLAG_SESSION_MUTATIONS, true),
   /**
    * C2/C3 — GET conflicts + conflict ignore endpoints. Built separately by a
