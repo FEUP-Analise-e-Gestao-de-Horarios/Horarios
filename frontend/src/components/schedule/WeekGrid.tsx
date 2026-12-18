@@ -1,4 +1,6 @@
 import { useMemo, useRef, type CSSProperties, type MouseEvent } from "react";
+import type { ClassBase } from "@/types/project/class";
+import type { SubjectBase } from "@/types/project/subject";
 import type { Weekday } from "@/types/project/weekday";
 import { hhmmToMinutes, minutesToTime } from "@/utils/time";
 import { WEEKDAYS, WEEKDAY_LABELS_SHORT } from "@/utils/weekdays";
@@ -41,6 +43,13 @@ export interface WeekGridEvent {
   teachers?: { id: string; acronym: string; name: string }[];
   rooms?: { id: string; name: string }[];
   subjectNames?: string[];
+  /**
+   * Every class linked to the session, with ids — including turmas from
+   * another course that the selected year's class list doesn't have.
+   */
+  classes?: ClassBase[];
+  /** Every subject row linked to the session (a shared class has one per course). */
+  subjects?: SubjectBase[];
 }
 
 export interface WeekGridMark {

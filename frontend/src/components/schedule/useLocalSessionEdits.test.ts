@@ -3,9 +3,14 @@ import type { SessionResponse, WeekBlockResponse } from "@/types/project/session
 import {
   applySessionOverrides,
   buildSessionOverride,
+  changedFields,
+  overrideToPatch,
+  resolveClasses,
+  revertPatchFor,
   type OverrideLookups,
 } from "./useLocalSessionEdits";
 import type { EventDrawerFormState } from "./useEventDrawerForm";
+import type { WeekGridEvent } from "./WeekGrid";
 
 function session(partial: Partial<SessionResponse> & { id: string }): SessionResponse {
   return {
@@ -122,5 +127,122 @@ describe("buildSessionOverride", () => {
     );
     expect(result.teachers).toHaveLength(1);
     expect(result.subjects).toBeUndefined();
+  });
+});
+
+// A class shared between two courses: this year's turma plus one from another
+// course (absent from `lookups`), each linked to its own course's subject row.
+const ownClass = { id: "c1", year_id: "y", code: "1LEIC01", shift: 1 };
+const otherCourseClass = { id: "c9", year_id: "other", code: "1CINF01", shift: 1 };
+const ownSubject = { id: "sub1", number: 1, code: "AED", acronym: "AED", name: "Algoritmos" };
+const otherCourseSubject = {
+  id: "sub9",
+  number: 1,
+  code: "AED",
+  acronym: "AED",
+  name: "Algoritmos",
+};
+
+function sharedEvent(partial: Partial<WeekGridEvent> = {}): WeekGridEvent {
+  return {
+    id: "s1-1LEIC01",
+    sessionId: "s1",
+    weekday: "monday",
+    startTime: 800,
+    duration: 2,
+    uc: "Algoritmos",
+    classCodes: ["1LEIC01", "1CINF01"],
+    teachers: [{ id: "t1", acronym: "AB", name: "Ana" }],
+    rooms: [{ id: "r1", name: "B001" }],
+    classes: [ownClass, otherCourseClass],
+    subjects: [ownSubject, otherCourseSubject],
+    ...partial,
+  };
+}
+
+/** The drawer form exactly as it opens for `sharedEvent()`, before any edit. */
+function untouchedForm(partial: Partial<EventDrawerFormState> = {}): EventDrawerFormState {
+  return form({
+    selectedUcOverride: "Algoritmos",
+    selectedDocenteOverride: ["t1"],
+    selectedSalaOverride: ["r1"],
+    selectedTurmasOverride: ["1LEIC01", "1CINF01"],
+    ...partial,
+  });
+}
+
+describe("resolveClasses", () => {
+  it("keeps a turma from another course by resolving it through the event", () => {
+    const resolved = resolveClasses(["1LEIC01", "1CINF01"], sharedEvent(), lookups);
+    expect(resolved.map((classItem) => classItem.id)).toEqual(["c1", "c9"]);
+  });
+
+  it("falls back to the lookups for a turma the event doesn't have, and drops unknown codes", () => {
+    const resolved = resolveClasses(["1LEIC01", "ghost"], sharedEvent({ classes: [] }), lookups);
+    expect(resolved.map((classItem) => classItem.id)).toEqual(["c1"]);
+  });
+});
+
+describe("changedFields", () => {
+  it("is empty when the form is saved untouched", () => {
+    const event = sharedEvent();
+    const override = buildSessionOverride(untouchedForm(), lookups, event);
+    expect(changedFields(event, override)).toEqual({});
+  });
+
+  it("keeps only the room when only the room changed on a shared class", () => {
+    const event = sharedEvent();
+    const override = buildSessionOverride(
+      untouchedForm({ selectedSalaOverride: [] }),
+      lookups,
+      event,
+    );
+    const patch = overrideToPatch(changedFields(event, override));
+    expect(patch).toEqual({ room_ids: [] });
+  });
+
+  it("reports a slot move without touching classes or subjects", () => {
+    const event = sharedEvent();
+    const override = buildSessionOverride(
+      untouchedForm({ selectedWeekday: "tuesday", startTime: "10:30" }),
+      lookups,
+      event,
+    );
+    expect(overrideToPatch(changedFields(event, override))).toEqual({
+      weekday: "tuesday",
+      start_time: 1030,
+    });
+  });
+
+  it("sends the full remaining class list, other-course turma included, when a turma is removed", () => {
+    const event = sharedEvent();
+    const override = buildSessionOverride(
+      untouchedForm({ selectedTurmasOverride: ["1CINF01"] }),
+      lookups,
+      event,
+    );
+    expect(overrideToPatch(changedFields(event, override))).toEqual({ class_ids: ["c9"] });
+  });
+
+  it("only treats the UC as changed when the session doesn't already teach it", () => {
+    const event = sharedEvent();
+    expect(changedFields(event, { subjects: [ownSubject] })).toEqual({});
+    const other = { id: "sub2", number: 2, code: "BD", acronym: "BD", name: "Bases de Dados" };
+    expect(changedFields(event, { subjects: [other] })).toEqual({ subjects: [other] });
+  });
+});
+
+describe("revertPatchFor", () => {
+  it("restores only the fields the commit sent", () => {
+    const event = sharedEvent();
+    expect(revertPatchFor(event, { weekday: "tuesday", start_time: 1030 })).toEqual({
+      weekday: "monday",
+      start_time: 800,
+    });
+  });
+
+  it("restores every original class id, other-course turma included", () => {
+    const event = sharedEvent();
+    expect(revertPatchFor(event, { class_ids: ["c1"] })).toEqual({ class_ids: ["c1", "c9"] });
   });
 });

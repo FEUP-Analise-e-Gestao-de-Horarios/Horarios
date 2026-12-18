@@ -1,7 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useParams } from "react-router-dom";
 import { toast } from "sonner";
-import type { ClassBase } from "@/types/project/class";
 import type { Weekday } from "@/types/project/weekday";
 import WeekGrid, { type WeekGridEvent } from "@/components/schedule/WeekGrid";
 import EditEventDrawer from "@/components/schedule/EditEventDrawer";
@@ -20,6 +19,10 @@ import {
 import {
   applySessionOverrides,
   buildSessionOverride,
+  changedFields,
+  overrideToPatch,
+  resolveClasses,
+  revertPatchFor,
   useLocalSessionEdits,
   type OverrideLookups,
   type SessionOverride,
@@ -66,40 +69,6 @@ function weeksInScope(ev: WeekGridEvent, selectedWeeks: string[]): string[] {
   if (selectedWeeks.length === 0) return blockWeeks;
   const selected = new Set(selectedWeeks);
   return blockWeeks.filter((week) => selected.has(week));
-}
-
-// Translates a local SessionOverride (entity objects) into the id-based
-// SessionPatch shape the backend expects — only the fields the override
-// actually set, so a partial local commit stays a partial PATCH.
-function overrideToPatch(override: SessionOverride): SessionPatch {
-  const patch: SessionPatch = {};
-  if (override.weekday !== undefined) patch.weekday = override.weekday;
-  if (override.start_time !== undefined) patch.start_time = override.start_time;
-  if (override.duration !== undefined) patch.duration = override.duration;
-  if (override.teachers) patch.teacher_ids = override.teachers.map((t) => t.id);
-  if (override.rooms) patch.room_ids = override.rooms.map((r) => r.id);
-  if (override.classes) patch.class_ids = override.classes.map((c) => c.id);
-  if (override.subjects) patch.subject_ids = override.subjects.map((s) => s.id);
-  return patch;
-}
-
-// Full field snapshot of a WeekGridEvent as a SessionPatch, resolving turma
-// codes and the UC name back to ids via the lookups. Used for undo: rather
-// than diffing, a compensating PATCH just restores every field to what it
-// was right before the commit being undone.
-function fullPatchFor(ev: WeekGridEvent, lookups: OverrideLookups): SessionPatch {
-  const subject = lookups.subjectsByName.get(ev.uc ?? "");
-  return {
-    weekday: ev.weekday,
-    start_time: ev.startTime,
-    duration: ev.duration,
-    teacher_ids: (ev.teachers ?? []).map((t) => t.id),
-    room_ids: (ev.rooms ?? []).map((r) => r.id),
-    class_ids: (ev.classCodes ?? [])
-      .map((code) => lookups.classesByCode.get(code)?.id)
-      .filter((id): id is string => !!id),
-    subject_ids: subject ? [subject.id] : [],
-  };
 }
 
 export default function SchedulePage() {
@@ -288,10 +257,12 @@ export default function SchedulePage() {
   // accurate while editing. Covers teacher, room AND turma red blocks.
   const draftClassIds = useMemo(
     () =>
-      formState.selectedTurmasOverride
-        .map((code) => overrideLookups.classesByCode.get(code)?.id)
-        .filter((id): id is string => !!id),
-    [formState.selectedTurmasOverride, overrideLookups],
+      resolveClasses(
+        formState.selectedTurmasOverride,
+        eventEditor.editingEvent,
+        overrideLookups,
+      ).map((classItem) => classItem.id),
+    [formState.selectedTurmasOverride, eventEditor.editingEvent, overrideLookups],
   );
   const unavailabilityMarks = useEventUnavailability(
     projectId ?? "",
@@ -308,11 +279,6 @@ export default function SchedulePage() {
       selectedTurmas.some((code) => !originalTurmas.includes(code))
     );
   };
-
-  const classesForCodes = (codes: string[] | undefined): ClassBase[] =>
-    (codes ?? [])
-      .map((code) => overrideLookups.classesByCode.get(code))
-      .filter((classItem): classItem is ClassBase => !!classItem);
 
   // Warns (never blocks) when the draft moves the open event to a different
   // turma or into a slot its docente, sala or turma isn't available for — the
@@ -362,36 +328,63 @@ export default function SchedulePage() {
     });
   };
 
+  // Commits `override` for `ev`, narrowed to the fields that actually differ
+  // from it: applies them locally, PATCHes just those, and returns the undo
+  // that puts those same fields back — or null when nothing changed. Sending
+  // only what changed is what keeps a shared class's other-course turmas and
+  // subject rows intact on a save or an undo that never touched them.
+  const commitChange = (ev: WeekGridEvent, override: SessionOverride): (() => void) | null => {
+    const changed = changedFields(ev, override);
+    const patch = overrideToPatch(changed);
+    if (Object.keys(patch).length === 0) return null;
+    const previous = localEdits.overrides[ev.sessionId];
+    const weeks = weeksInScope(ev, filters.selectedWeeks);
+    localEdits.commit(ev.sessionId, changed);
+    persistPatch(ev.sessionId, { ...patch, weeks });
+    return () => {
+      localEdits.replace(ev.sessionId, previous);
+      persistPatch(ev.sessionId, { ...revertPatchFor(ev, patch), weeks });
+    };
+  };
+
+  // Whether `override` would strip a session that has turmas of all of them.
+  // The backend would then drop every class/subject link and the session would
+  // vanish from the timetable, so callers refuse instead of saving it.
+  const leavesNoTurmas = (ev: WeekGridEvent, override: SessionOverride): boolean =>
+    (ev.classes ?? []).length > 0 &&
+    override.classes !== undefined &&
+    override.classes.length === 0;
+
   // Grid placement click: commits the slot (weekday/start/duration) plus,
   // when the click landed in a turma the event didn't already have, the
   // turma reassignment too — never any other docente/sala/uc draft that
   // might also be pending, so it can't accidentally save an unrelated
-  // unsaved field.
-  const applyPlacement = (editing: WeekGridEvent, nextState: EventDrawerFormState) => {
-    const previous = localEdits.overrides[editing.sessionId];
-    const previousPatch = fullPatchFor(editing, overrideLookups);
-    const weeks = weeksInScope(editing, filters.selectedWeeks);
+  // unsaved field. Returns false when the placement was refused.
+  const applyPlacement = (editing: WeekGridEvent, nextState: EventDrawerFormState): boolean => {
     const nextHhmm = timeToHhmm(nextState.startTime);
-    const turmaChanged = turmaChangedFrom(editing, nextState.selectedTurmasOverride);
     const override: SessionOverride = {
       weekday: nextState.selectedWeekday,
       start_time: nextHhmm,
       duration: nextState.durationSlots,
-      ...(turmaChanged ? { classes: classesForCodes(nextState.selectedTurmasOverride) } : {}),
+      classes: resolveClasses(nextState.selectedTurmasOverride, editing, overrideLookups),
     };
-    localEdits.commit(editing.sessionId, override);
-    persistPatch(editing.sessionId, { ...overrideToPatch(override), weeks });
+    if (leavesNoTurmas(editing, override)) {
+      toast.error("Selecione pelo menos uma turma.", {
+        description: "Sem turmas, a aula deixaria de aparecer no horário.",
+      });
+      return false;
+    }
+    const undo = commitChange(editing, override);
+    if (!undo) return true;
     const warning = warningFor(editing, nextState);
     const move = `${slotLabel(editing.weekday, editing.startTime)} → ${slotLabel(nextState.selectedWeekday, nextHhmm)}`;
     notifyChange({
       sessionIds: [editing.sessionId],
       title: eventLabel(editing),
       description: warning ? `${move} — ${warning}.` : `${move}.`,
-      undo: () => {
-        localEdits.replace(editing.sessionId, previous);
-        persistPatch(editing.sessionId, { ...previousPatch, weeks });
-      },
+      undo,
     });
+    return true;
   };
 
   // Clicking a second, different event while one is open trades their slots
@@ -399,39 +392,35 @@ export default function SchedulePage() {
   // the other's column when they belong to different classes, not just its
   // own column at a different time.
   const swapEvents = (a: WeekGridEvent, b: WeekGridEvent) => {
-    const previousA = localEdits.overrides[a.sessionId];
-    const previousB = localEdits.overrides[b.sessionId];
-    const previousPatchA = fullPatchFor(a, overrideLookups);
-    const previousPatchB = fullPatchFor(b, overrideLookups);
-    const weeksA = weeksInScope(a, filters.selectedWeeks);
-    const weeksB = weeksInScope(b, filters.selectedWeeks);
     const overrideA: SessionOverride = {
       weekday: b.weekday,
       start_time: b.startTime,
       duration: b.duration,
-      classes: classesForCodes(b.classCodes),
+      classes: b.classes ?? [],
     };
     const overrideB: SessionOverride = {
       weekday: a.weekday,
       start_time: a.startTime,
       duration: a.duration,
-      classes: classesForCodes(a.classCodes),
+      classes: a.classes ?? [],
     };
-    localEdits.commit(a.sessionId, overrideA);
-    localEdits.commit(b.sessionId, overrideB);
-    persistPatch(a.sessionId, { ...overrideToPatch(overrideA), weeks: weeksA });
-    persistPatch(b.sessionId, { ...overrideToPatch(overrideB), weeks: weeksB });
-    notifyChange({
-      sessionIds: [a.sessionId, b.sessionId],
-      title: "Aulas trocadas",
-      description: `${eventLabel(a)} (${slotLabel(a.weekday, a.startTime)}) ↔ ${eventLabel(b)} (${slotLabel(b.weekday, b.startTime)})`,
-      undo: () => {
-        localEdits.replace(a.sessionId, previousA);
-        localEdits.replace(b.sessionId, previousB);
-        persistPatch(a.sessionId, { ...previousPatchA, weeks: weeksA });
-        persistPatch(b.sessionId, { ...previousPatchB, weeks: weeksB });
-      },
-    });
+    if (leavesNoTurmas(a, overrideA) || leavesNoTurmas(b, overrideB)) {
+      toast.error("Não é possível trocar com uma aula sem turmas.");
+      return;
+    }
+    const undoA = commitChange(a, overrideA);
+    const undoB = commitChange(b, overrideB);
+    if (undoA || undoB) {
+      notifyChange({
+        sessionIds: [a.sessionId, b.sessionId],
+        title: "Aulas trocadas",
+        description: `${eventLabel(a)} (${slotLabel(a.weekday, a.startTime)}) ↔ ${eventLabel(b)} (${slotLabel(b.weekday, b.startTime)})`,
+        undo: () => {
+          undoA?.();
+          undoB?.();
+        },
+      });
+    }
     closeEditor();
   };
 
@@ -449,9 +438,8 @@ export default function SchedulePage() {
     const dayDelta = WEEKDAYS.indexOf(targetWeekday) - WEEKDAYS.indexOf(anchor.weekday);
     const minuteDelta = targetMinutes - hhmmToMinutes(anchor.startTime);
 
-    const previousBySession = new Map<string, SessionOverride | undefined>();
-    const previousPatchBySession = new Map<string, SessionPatch>();
-    const weeksBySession = new Map<string, string[]>();
+    const undos: (() => void)[] = [];
+    const movedSessionIds: string[] = [];
     const moves: string[] = [];
 
     for (const ev of selected) {
@@ -465,36 +453,27 @@ export default function SchedulePage() {
         Math.max(MIN_PLACEMENT_MINUTES, hhmmToMinutes(ev.startTime) + minuteDelta),
       );
       const newHhmm = minutesToHhmm(newMinutes);
-      const weeks = weeksInScope(ev, filters.selectedWeeks);
-      previousBySession.set(ev.sessionId, localEdits.overrides[ev.sessionId]);
-      previousPatchBySession.set(ev.sessionId, fullPatchFor(ev, overrideLookups));
-      weeksBySession.set(ev.sessionId, weeks);
-      const override: SessionOverride = {
+      const undo = commitChange(ev, {
         weekday: newWeekday,
         start_time: newHhmm,
         duration: ev.duration,
-      };
-      localEdits.commit(ev.sessionId, override);
-      persistPatch(ev.sessionId, { ...overrideToPatch(override), weeks });
+      });
+      if (!undo) continue;
+      undos.push(undo);
+      movedSessionIds.push(ev.sessionId);
       moves.push(
         `${eventLabel(ev)}: ${slotLabel(ev.weekday, ev.startTime)} → ${slotLabel(newWeekday, newHhmm)}`,
       );
     }
 
-    notifyChange({
-      sessionIds: selected.map((ev) => ev.sessionId),
-      title: `${selected.length} aulas movidas`,
-      description: moves.join(" · "),
-      undo: () => {
-        for (const [sessionId, previous] of previousBySession) {
-          localEdits.replace(sessionId, previous);
-          const previousPatch = previousPatchBySession.get(sessionId);
-          if (previousPatch) {
-            persistPatch(sessionId, { ...previousPatch, weeks: weeksBySession.get(sessionId) });
-          }
-        }
-      },
-    });
+    if (undos.length > 0) {
+      notifyChange({
+        sessionIds: movedSessionIds,
+        title: `${undos.length} aulas movidas`,
+        description: moves.join(" · "),
+        undo: () => undos.forEach((undo) => undo()),
+      });
+    }
     setSelectedSessionIds(new Set());
   };
 
@@ -514,22 +493,23 @@ export default function SchedulePage() {
   const saveEdit = () => {
     const editing = eventEditor.editingEvent;
     if (!editing) return;
-    const previous = localEdits.overrides[editing.sessionId];
-    const previousPatch = fullPatchFor(editing, overrideLookups);
-    const weeks = weeksInScope(editing, filters.selectedWeeks);
-    const override = buildSessionOverride(formState, overrideLookups);
-    localEdits.commit(editing.sessionId, override);
-    persistPatch(editing.sessionId, { ...overrideToPatch(override), weeks });
-    const warning = warningFor(editing, formState);
-    notifyChange({
-      sessionIds: [editing.sessionId],
-      title: eventLabel(editing),
-      description: warning ? `Guardado — ${warning}.` : "Alterações guardadas.",
-      undo: () => {
-        localEdits.replace(editing.sessionId, previous);
-        persistPatch(editing.sessionId, { ...previousPatch, weeks });
-      },
-    });
+    const override = buildSessionOverride(formState, overrideLookups, editing);
+    if (leavesNoTurmas(editing, override)) {
+      toast.error("Selecione pelo menos uma turma.", {
+        description: "Sem turmas, a aula deixaria de aparecer no horário.",
+      });
+      return;
+    }
+    const undo = commitChange(editing, override);
+    if (undo) {
+      const warning = warningFor(editing, formState);
+      notifyChange({
+        sessionIds: [editing.sessionId],
+        title: eventLabel(editing),
+        description: warning ? `Guardado — ${warning}.` : "Alterações guardadas.",
+        undo,
+      });
+    }
     closeEditor();
   };
 
@@ -539,7 +519,7 @@ export default function SchedulePage() {
   const effectiveOverrides = useMemo(() => {
     const editing = eventEditor.isOpen ? eventEditor.editingEvent : null;
     if (!editing) return localEdits.overrides;
-    const draft = buildSessionOverride(formState, overrideLookups);
+    const draft = buildSessionOverride(formState, overrideLookups, editing);
     return {
       ...localEdits.overrides,
       [editing.sessionId]: { ...localEdits.overrides[editing.sessionId], ...draft },
@@ -780,10 +760,9 @@ export default function SchedulePage() {
                   turma,
                 });
                 dispatchForm({ type: "placeAt", weekday, minutes, turma });
-                applyPlacement(eventEditor.editingEvent, nextState);
                 // One click, one change: close so a follow-up click starts a
                 // fresh selection instead of continuing to move this event.
-                closeEditor();
+                if (applyPlacement(eventEditor.editingEvent, nextState)) closeEditor();
               }}
               onEventClick={handleEventClick}
               onHorizontalScroll={() => eventEditor.setIsCollapsed(true)}

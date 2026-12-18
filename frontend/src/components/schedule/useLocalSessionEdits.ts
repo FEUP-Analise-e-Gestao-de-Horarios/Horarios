@@ -1,11 +1,12 @@
 import { useState } from "react";
 import type { ClassBase } from "@/types/project/class";
 import type { RoomBase } from "@/types/project/room";
-import type { SessionResponse, WeekBlockResponse } from "@/types/project/sessions";
+import type { SessionPatch, SessionResponse, WeekBlockResponse } from "@/types/project/sessions";
 import type { SubjectBase } from "@/types/project/subject";
 import type { TeacherBase } from "@/types/project/teacher";
 import { timeToHhmm } from "@/utils/time";
 import type { EventDrawerFormState } from "./useEventDrawerForm";
+import type { WeekGridEvent } from "./WeekGrid";
 
 /** An in-memory edit applied to one session, keyed by session id. Never persisted. */
 export type SessionOverride = Partial<
@@ -48,13 +49,31 @@ export interface OverrideLookups {
 }
 
 /**
+ * Resolves turma codes to classes. The event's own classes win: they include
+ * turmas from other courses, which the selected year's list (the lookups)
+ * doesn't have and would otherwise silently drop.
+ */
+export function resolveClasses(
+  codes: string[],
+  event: WeekGridEvent | null | undefined,
+  lookups: OverrideLookups,
+): ClassBase[] {
+  const ownByCode = new Map((event?.classes ?? []).map((classItem) => [classItem.code, classItem]));
+  return codes
+    .map((code) => ownByCode.get(code) ?? lookups.classesByCode.get(code))
+    .filter((classItem): classItem is ClassBase => classItem !== undefined);
+}
+
+/**
  * Resolves the drawer form into a session override — the live preview the
- * grid renders while editing. Only entities present in the lookups survive;
- * the UC is left untouched when its name isn't a known subject.
+ * grid renders while editing. Only entities present in the lookups (or, for
+ * turmas, on `event` itself) survive; the UC is left untouched when its name
+ * isn't a known subject.
  */
 export function buildSessionOverride(
   form: EventDrawerFormState,
   lookups: OverrideLookups,
+  event?: WeekGridEvent | null,
 ): SessionOverride {
   const override: SessionOverride = {
     weekday: form.selectedWeekday,
@@ -66,13 +85,89 @@ export function buildSessionOverride(
     rooms: form.selectedSalaOverride
       .map((id) => lookups.roomsById.get(id))
       .filter((room): room is RoomBase => room !== undefined),
-    classes: form.selectedTurmasOverride
-      .map((code) => lookups.classesByCode.get(code))
-      .filter((classItem): classItem is ClassBase => classItem !== undefined),
+    classes: resolveClasses(form.selectedTurmasOverride, event, lookups),
   };
   const subject = lookups.subjectsByName.get(form.selectedUcOverride);
   if (subject) override.subjects = [subject];
   return override;
+}
+
+function sameIds(left: { id: string }[], right: { id: string }[]): boolean {
+  if (left.length !== right.length) return false;
+  const ids = new Set(right.map((item) => item.id));
+  return left.every((item) => ids.has(item.id));
+}
+
+/**
+ * Narrows `override` to the fields that actually differ from `event`, so a
+ * save only sends — and an undo only restores — what the user changed. Links
+ * the user never touched (notably a shared class's turmas and its per-course
+ * subject rows) are then never rewritten.
+ */
+export function changedFields(event: WeekGridEvent, override: SessionOverride): SessionOverride {
+  const changed: SessionOverride = {};
+  if (override.weekday !== undefined && override.weekday !== event.weekday) {
+    changed.weekday = override.weekday;
+  }
+  if (override.start_time !== undefined && override.start_time !== event.startTime) {
+    changed.start_time = override.start_time;
+  }
+  if (override.duration !== undefined && override.duration !== event.duration) {
+    changed.duration = override.duration;
+  }
+  if (override.teachers && !sameIds(override.teachers, event.teachers ?? [])) {
+    changed.teachers = override.teachers;
+  }
+  if (override.rooms && !sameIds(override.rooms, event.rooms ?? [])) {
+    changed.rooms = override.rooms;
+  }
+  if (override.classes && !sameIds(override.classes, event.classes ?? [])) {
+    changed.classes = override.classes;
+  }
+  // The UC only counts as changed when it names a subject the session doesn't
+  // already teach — re-selecting one of a shared class's own subject rows must
+  // not collapse the others onto it.
+  if (override.subjects) {
+    const taught = new Set((event.subjects ?? []).map((subject) => subject.id));
+    if (override.subjects.some((subject) => !taught.has(subject.id))) {
+      changed.subjects = override.subjects;
+    }
+  }
+  return changed;
+}
+
+/**
+ * Translates a local SessionOverride (entity objects) into the id-based
+ * SessionPatch shape the backend expects — only the fields the override
+ * actually set, so a partial local commit stays a partial PATCH.
+ */
+export function overrideToPatch(override: SessionOverride): SessionPatch {
+  const patch: SessionPatch = {};
+  if (override.weekday !== undefined) patch.weekday = override.weekday;
+  if (override.start_time !== undefined) patch.start_time = override.start_time;
+  if (override.duration !== undefined) patch.duration = override.duration;
+  if (override.teachers) patch.teacher_ids = override.teachers.map((teacher) => teacher.id);
+  if (override.rooms) patch.room_ids = override.rooms.map((room) => room.id);
+  if (override.classes) patch.class_ids = override.classes.map((classItem) => classItem.id);
+  if (override.subjects) patch.subject_ids = override.subjects.map((subject) => subject.id);
+  return patch;
+}
+
+/**
+ * The PATCH that undoes `patch`: the same fields, set back to what `event`
+ * had before the commit. Fields the commit never sent are left out, so an
+ * undo can't rewrite links it had no part in changing.
+ */
+export function revertPatchFor(event: WeekGridEvent, patch: SessionPatch): SessionPatch {
+  const revert: SessionPatch = {};
+  if (patch.weekday !== undefined) revert.weekday = event.weekday;
+  if (patch.start_time !== undefined) revert.start_time = event.startTime;
+  if (patch.duration !== undefined) revert.duration = event.duration;
+  if (patch.teacher_ids) revert.teacher_ids = (event.teachers ?? []).map((teacher) => teacher.id);
+  if (patch.room_ids) revert.room_ids = (event.rooms ?? []).map((room) => room.id);
+  if (patch.class_ids) revert.class_ids = (event.classes ?? []).map((classItem) => classItem.id);
+  if (patch.subject_ids) revert.subject_ids = (event.subjects ?? []).map((subject) => subject.id);
+  return revert;
 }
 
 /** Committed session edits for the schedule page. Cleared on unmount/course change by the caller. */
