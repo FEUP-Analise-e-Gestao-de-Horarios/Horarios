@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 from django.test import Client
-from pytest_django.fixtures import SettingsWrapper
+from pytest_django import Settings
 from sqlalchemy.orm import Session
 
 from src.projects.models import Project
@@ -57,7 +57,7 @@ def project(user: User) -> Project:
 @pytest.fixture
 def project_db(
     project: Project,
-    settings: SettingsWrapper,
+    settings: Settings,
     tmp_path: Path,
 ) -> Iterator[Session]:
     """Provision the per-project SQLAlchemy DB and yield a session for seeding.
@@ -125,7 +125,7 @@ def second_project(user: User) -> Project:
 @pytest.fixture
 def second_project_db(
     second_project: Project,
-    settings: SettingsWrapper,
+    settings: Settings,
     tmp_path: Path,
 ) -> Iterator[Session]:
     """Provision a *second* per-project SQLAlchemy DB and yield a session for seeding.
