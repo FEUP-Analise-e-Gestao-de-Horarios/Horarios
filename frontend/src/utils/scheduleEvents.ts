@@ -122,6 +122,8 @@ function buildBaseEvent(
     })),
     rooms: session.rooms.map((room) => ({ id: room.id, name: room.name })),
     subjectNames: uniqueSubjects.map((subject) => subject.name),
+    classes: session.classes,
+    subjects: session.subjects,
   };
 }
 

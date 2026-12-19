@@ -11,7 +11,7 @@ import type {
 } from "@/types/project/conflicts";
 
 /**
- * Conflicts for a project, sliced by scope (contract C2). Mock-backed until
+ * Conflicts for a project, sliced by scope. Mock-backed until
  * `FLAGS.conflictsApi` is on; `scope === "year"` additionally needs a yearId.
  */
 export function useProjectConflicts(
@@ -37,7 +37,7 @@ export function useProjectConflicts(
   });
 }
 
-/** Ignore / restore a conflict (contract C3). */
+/** Ignore / restore a conflict. */
 export function useSetConflictIgnored(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
