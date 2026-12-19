@@ -16,7 +16,7 @@ For repository layout see [Structure](structure.md); for domain terminology see
 
 | Concern              | Choice                                                         |
 | -------------------- | -------------------------------------------------------------- |
-| Language / runtime   | Python ≥ 3.14                                                   |
+| Language / runtime   | Python ≥ 3.15                                                   |
 | Web framework        | Django 6                                                       |
 | ASGI server          | Daphne                                                         |
 | Static file serving  | WhiteNoise (serves the built React app in production)          |

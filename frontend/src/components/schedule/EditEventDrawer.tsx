@@ -93,7 +93,7 @@ export default function EditEventDrawer({
   const salasSearch = useDrawerSearch();
   const turmasSearch = useDrawerSearch();
 
-  // Conflicts reference bare session ids (contract C2), so matching on
+  // Conflicts reference bare session ids, so matching on
   // `sessionId` works for every event expanded from the session regardless of
   // which turma's card the user clicked.
   const eventConflicts = useMemo(

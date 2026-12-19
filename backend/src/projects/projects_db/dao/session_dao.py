@@ -366,7 +366,7 @@ class SessionDAO(BaseDAO[Session]):
         ).fetchall()
 
     # -------------------------------------------------------------------
-    # -- Update (contract C1)
+    # -- Update
     # -------------------------------------------------------------------
 
     def update_fields(
@@ -412,7 +412,7 @@ class SessionDAO(BaseDAO[Session]):
         itself regardless of whether its own week is in `weeks` — a PATCH
         must never skip the session the client actually targeted. Used to
         fan an edit out across the weeks a recurring block is being edited
-        for (see contract C1's `weeks` field).
+        for (see `SessionPatchRequest.weeks`).
         """
         if not weeks:
             return [session_row]

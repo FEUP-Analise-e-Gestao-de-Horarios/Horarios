@@ -1,6 +1,6 @@
-"""Integration tests for the session PATCH endpoint (contract C1).
+"""Integration tests for the session PATCH endpoint.
 
-``PATCH /api/projects/<pk>/sessions/<sid>/`` — partial update of a single
+``PATCH /api/projects/<pk>/sessions/<sid>`` — partial update of a single
 session's weekday/start_time/duration/teachers/rooms/classes/subject, with an
 optional ``weeks`` fan-out to every sibling sharing the target's
 ``original_block_id``.
@@ -31,7 +31,7 @@ from tests.factories import (
 
 
 def _url(project_id: int, session_id: object) -> str:
-    return f"/api/projects/{project_id}/sessions/{session_id}/"
+    return f"/api/projects/{project_id}/sessions/{session_id}"
 
 
 def _patch(client: Client, url: str, body: dict) -> object:
@@ -246,6 +246,56 @@ def test_class_ids_without_subject_ids_keeps_existing_subject(
     data = response.json()["data"]
     assert {c["id"] for c in data["classes"]} == {str(new_class.id)}
     assert {s["id"] for s in data["subjects"]} == {str(subject.id)}
+
+
+def test_duplicate_class_ids_link_the_class_once(
+    auth_client: Client,
+    project: Project,
+    project_db,
+) -> None:
+    year = make_year(project_db)
+    old_class = make_class(project_db, year=year, code="1LEIC01")
+    subject = make_subject(project_db, year=year)
+    session_row = make_session(project_db)
+    make_session_class_subject(
+        project_db,
+        session_row=session_row,
+        class_row=old_class,
+        subject=subject,
+    )
+    new_class = make_class(project_db, year=year, code="1LEIC02")
+
+    response = _patch(
+        auth_client,
+        _url(project.pk, session_row.id),
+        {"class_ids": [str(new_class.id), str(new_class.id)]},
+    )
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert [c["id"] for c in data["classes"]] == [str(new_class.id)]
+    assert {s["id"] for s in data["subjects"]} == {str(subject.id)}
+
+
+def test_repeated_subject_id_counts_as_a_single_subject(
+    auth_client: Client,
+    project: Project,
+    project_db,
+) -> None:
+    year = make_year(project_db)
+    class_row = make_class(project_db, year=year, code="1LEIC01")
+    subject = make_subject(project_db, year=year)
+    session_row = make_session(project_db)
+
+    response = _patch(
+        auth_client,
+        _url(project.pk, session_row.id),
+        {"class_ids": [str(class_row.id)], "subject_ids": [str(subject.id), str(subject.id)]},
+    )
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert [s["id"] for s in data["subjects"]] == [str(subject.id)]
 
 
 def test_class_ids_with_ambiguous_existing_subjects_requires_explicit_subject_ids(

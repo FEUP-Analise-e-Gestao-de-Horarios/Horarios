@@ -100,7 +100,7 @@ class ProjectSessionsView(View):
 
 
 class ProjectSessionView(View):
-    """API endpoint: update a single session (contract C1)."""
+    """API endpoint: update a single session."""
 
     @require_auth
     @require_project
