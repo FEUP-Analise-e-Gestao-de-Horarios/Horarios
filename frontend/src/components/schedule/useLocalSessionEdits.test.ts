@@ -8,7 +8,9 @@ import {
   patchTargets,
   recurringSlices,
   resolveClasses,
+  revertOverride,
   revertPatchFor,
+  settleSaves,
   swapOverrides,
   type OverrideLookups,
 } from "./useLocalSessionEdits";
@@ -345,5 +347,66 @@ describe("swapOverrides", () => {
     const [forLecture, forPractical] = swapOverrides(lecture, practical);
     expect(overrideToPatch(changedFields(lecture, forLecture))).not.toHaveProperty("duration");
     expect(overrideToPatch(changedFields(practical, forPractical))).not.toHaveProperty("duration");
+  });
+});
+
+describe("revertOverride", () => {
+  it("drops the applied fields when there was no override before", () => {
+    const applied = { weekday: "tuesday" as const, start_time: 1030 };
+    expect(revertOverride({ ...applied }, applied, undefined)).toBeUndefined();
+  });
+
+  it("puts back the values an earlier override held", () => {
+    const previous = { weekday: "friday" as const };
+    const applied = { weekday: "tuesday" as const, start_time: 1030 };
+    expect(revertOverride({ ...previous, ...applied }, applied, previous)).toEqual({
+      weekday: "friday",
+    });
+  });
+
+  it("leaves a field alone once a later edit has overwritten it", () => {
+    const applied = { weekday: "tuesday" as const, start_time: 1030 };
+    const current = { ...applied, start_time: 1400 };
+    expect(revertOverride(current, applied, undefined)).toEqual({ start_time: 1400 });
+  });
+
+  it("has nothing to revert when the session has no override", () => {
+    expect(revertOverride(undefined, { weekday: "tuesday" }, undefined)).toBeUndefined();
+  });
+});
+
+describe("settleSaves", () => {
+  /** A fake backend: records every call and rejects the ones listed in `failing`. */
+  function backend(failing: string[]) {
+    const calls: string[] = [];
+    const send = (request: string, kind: "patch" | "revert") => {
+      const call = `${kind}:${request}`;
+      calls.push(call);
+      return failing.includes(call) ? Promise.reject(new Error(call)) : Promise.resolve(null);
+    };
+    return { calls, send };
+  }
+
+  it("reports saved and reverts nothing when every request succeeds", async () => {
+    const { calls, send } = backend([]);
+    await expect(settleSaves(["a", "b"], send)).resolves.toBe("saved");
+    expect(calls).toEqual(["patch:a", "patch:b"]);
+  });
+
+  it("reverts the request that went through when the other one fails", async () => {
+    const { calls, send } = backend(["patch:a"]);
+    await expect(settleSaves(["a", "b"], send)).resolves.toBe("rolled-back");
+    expect(calls).toEqual(["patch:a", "patch:b", "revert:b"]);
+  });
+
+  it("has nothing to revert when every request fails", async () => {
+    const { calls, send } = backend(["patch:a", "patch:b"]);
+    await expect(settleSaves(["a", "b"], send)).resolves.toBe("rolled-back");
+    expect(calls).toEqual(["patch:a", "patch:b"]);
+  });
+
+  it("reports inconsistent when a revert fails too", async () => {
+    const { send } = backend(["patch:a", "revert:b"]);
+    await expect(settleSaves(["a", "b"], send)).resolves.toBe("inconsistent");
   });
 });

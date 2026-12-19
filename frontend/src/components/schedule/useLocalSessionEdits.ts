@@ -258,7 +258,50 @@ export function patchTargets(slices: RecurringSlice[]): { sessionId: string; wee
   return [...byBlock.values()];
 }
 
-/** Committed session edits for the schedule page. Cleared on unmount/course change by the caller. */
+/** How a group of saves ended: all in, all back out, or stuck half-way. */
+export type SaveOutcome = "saved" | "rolled-back" | "inconsistent";
+
+/**
+ * Sends every request of one user action and makes the result all-or-nothing:
+ * if any save fails, the ones that went through are reverted. "inconsistent"
+ * means a revert failed too, so the server may hold part of the action.
+ */
+export async function settleSaves<R>(
+  requests: R[],
+  send: (request: R, kind: "patch" | "revert") => Promise<unknown>,
+): Promise<SaveOutcome> {
+  const results = await Promise.allSettled(requests.map((request) => send(request, "patch")));
+  if (results.every((result) => result.status === "fulfilled")) return "saved";
+  const saved = requests.filter((_, index) => results[index]?.status === "fulfilled");
+  const reverts = await Promise.allSettled(saved.map((request) => send(request, "revert")));
+  return reverts.every((result) => result.status === "fulfilled") ? "rolled-back" : "inconsistent";
+}
+
+/**
+ * Takes `applied` back out of a session's override: every field it set goes
+ * back to what `previous` (the override before it was applied) held, or is
+ * dropped when `previous` had none. A field that no longer holds the applied
+ * value was overwritten by a later edit and is left alone. Returns undefined
+ * when nothing is left to override.
+ */
+export function revertOverride(
+  current: SessionOverride | undefined,
+  applied: SessionOverride,
+  previous: SessionOverride | undefined,
+): SessionOverride | undefined {
+  if (!current) return undefined;
+  const next: SessionOverride = { ...current };
+  const restore = <K extends keyof SessionOverride>(key: K) => {
+    if (current[key] !== applied[key]) return;
+    const before = previous?.[key];
+    if (before === undefined) delete next[key];
+    else next[key] = before;
+  };
+  for (const key of Object.keys(applied) as (keyof SessionOverride)[]) restore(key);
+  return Object.keys(next).length > 0 ? next : undefined;
+}
+
+/** Local session edits for the schedule page. Cleared on unmount/course change by the caller. */
 export function useLocalSessionEdits() {
   const [overrides, setOverrides] = useState<SessionOverrides>({});
 
@@ -266,19 +309,21 @@ export function useLocalSessionEdits() {
     setOverrides((prev) => ({ ...prev, [sessionId]: { ...prev[sessionId], ...override } }));
   };
 
-  // Replaces a session's whole override (rather than merging), so undo can put
-  // it back exactly as it was before a commit — including dropping fields the
-  // commit added that weren't there before.
-  const replace = (sessionId: string, override: SessionOverride | undefined) => {
+  // Undoes one `commit` (see `revertOverride`), for an undo or a save the
+  // server rejected — without clobbering anything edited since.
+  const revert = (
+    sessionId: string,
+    applied: SessionOverride,
+    previous: SessionOverride | undefined,
+  ) => {
     setOverrides((prev) => {
-      if (!override) {
-        const rest = { ...prev };
-        delete rest[sessionId];
-        return rest;
-      }
-      return { ...prev, [sessionId]: override };
+      const next = revertOverride(prev[sessionId], applied, previous);
+      const rest = { ...prev };
+      if (next) rest[sessionId] = next;
+      else delete rest[sessionId];
+      return rest;
     });
   };
 
-  return { overrides, commit, replace, clear: () => setOverrides({}) };
+  return { overrides, commit, revert, clear: () => setOverrides({}) };
 }

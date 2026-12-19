@@ -33,6 +33,7 @@ import {
   recurringSlices,
   resolveClasses,
   revertPatchFor,
+  settleSaves,
   swapOverrides,
   useLocalSessionEdits,
   type OverrideLookups,
@@ -242,22 +243,12 @@ export default function SchedulePage() {
     [teachers, rooms, selectedYearDetail],
   );
 
-  // Persists a commit to the real backend. A no-op while
-  // FLAGS.sessionMutations is off — the local-edit layer above is already
-  // the source of truth for the live preview either way, so this is purely
-  // about making the change stick past a refresh once the endpoint exists.
+  // Saves one PATCH to the backend. Resolves without persisting anything while
+  // FLAGS.sessionMutations is off — the local-edit layer is then the only
+  // record of the change.
   const updateSession = useUpdateSession(projectId ?? "");
-  const persistPatch = (sessionId: string, patch: SessionPatch) => {
-    updateSession.mutate(
-      { sessionId, patch },
-      {
-        onError: () =>
-          toast.error("Não foi possível guardar as alterações no servidor.", {
-            description: "A alteração continua visível localmente, mas não foi persistida.",
-          }),
-      },
-    );
-  };
+  const saveSession = (sessionId: string, patch: SessionPatch) =>
+    updateSession.mutateAsync({ sessionId, patch });
 
   // Availability (#5) for whatever is currently selected in the drawer —
   // including an unsaved docente/sala/turma change — not just the event's
@@ -317,23 +308,6 @@ export default function SchedulePage() {
     const warning = warningFor(editing, nextState);
     if (warning) toast(`${eventLabel(editing)} — aviso`, { id: toastId, description: warning });
     else toast.dismiss(toastId);
-  };
-
-  // Every committing action (grid move, swap, Guardar) shows one toast naming
-  // what changed and offering to undo it. A stable id per session set means
-  // rapid repeats on the same session(s) update in place; different sessions
-  // stack instead of replacing each other.
-  const notifyChange = (opts: {
-    sessionIds: string[];
-    title: string;
-    description: string;
-    undo: () => void;
-  }) => {
-    toast(opts.title, {
-      id: `schedule-change-${opts.sessionIds.join("-")}`,
-      description: opts.description,
-      action: { label: "Desfazer", onClick: opts.undo },
-    });
   };
 
   // Sessions with committed local edits but without the open event's draft:
@@ -408,26 +382,78 @@ export default function SchedulePage() {
     });
   };
 
-  // Applies a planned change to the chosen weeks: locally on every affected
-  // week-block's session, and on the backend with one PATCH per recurring
-  // block. Returns the undo that puts those same fields back.
-  const executeChange = (plan: ChangePlan, scope: WeekScope): (() => void) => {
-    const slices = scope === "block" ? [...plan.inView, ...plan.outOfView] : plan.inView;
-    const targets = patchTargets(slices);
-    const previous = slices.map(
-      (slice) => [slice.sessionId, localEdits.overrides[slice.sessionId]] as const,
-    );
-    for (const slice of slices) localEdits.commit(slice.sessionId, plan.changed);
-    for (const target of targets) {
-      persistPatch(target.sessionId, { ...plan.patch, weeks: target.weeks });
-    }
-    const revert = revertPatchFor(plan.ev, plan.patch);
-    return () => {
-      for (const [sessionId, override] of previous) localEdits.replace(sessionId, override);
-      for (const target of targets) {
-        persistPatch(target.sessionId, { ...revert, weeks: target.weeks });
+  // Commits one user action — one or more planned changes — to the chosen
+  // weeks: locally on every affected week-block's session, and on the backend
+  // with one PATCH per recurring block. Shows a single toast naming what
+  // changed, with an undo; a stable id per session set means rapid repeats on
+  // the same session(s) update in place while different ones stack.
+  //
+  // The action is all-or-nothing. If any request fails, the local edits are
+  // taken back, whatever did get saved is reverted, and the failure is
+  // reported — so the grid never shows a change the server doesn't have, and
+  // a swap or bulk move is never left half-applied.
+  const commitPlans = (
+    plans: ChangePlan[],
+    scope: WeekScope,
+    notice: { title: string; description: string },
+  ) => {
+    const toastId = `schedule-change-${plans.map((plan) => plan.ev.sessionId).join("-")}`;
+    const applied = plans.map((plan) => {
+      const slices = scope === "block" ? [...plan.inView, ...plan.outOfView] : plan.inView;
+      const previous = slices.map((slice) => localEdits.overrides[slice.sessionId]);
+      for (const slice of slices) localEdits.commit(slice.sessionId, plan.changed);
+      return { plan, slices, previous };
+    });
+    const revertLocal = () => {
+      for (const { plan, slices, previous } of applied) {
+        slices.forEach((slice, index) =>
+          localEdits.revert(slice.sessionId, plan.changed, previous[index]),
+        );
       }
     };
+    const requests = applied.flatMap(({ plan, slices }) => {
+      const revert = revertPatchFor(plan.ev, plan.patch);
+      return patchTargets(slices).map((target) => ({ target, patch: plan.patch, revert }));
+    });
+    const send = (request: (typeof requests)[number], kind: "patch" | "revert") =>
+      saveSession(request.target.sessionId, { ...request[kind], weeks: request.target.weeks });
+
+    let undone = false;
+    void settleSaves(requests, send).then((outcome) => {
+      // Undone in the meantime: the undo already put everything back.
+      if (outcome === "saved" || undone) return;
+      revertLocal();
+      toast.dismiss(toastId);
+      if (outcome === "inconsistent") {
+        void sessionsQuery.refetch();
+        toast.error("Não foi possível guardar todas as alterações.", {
+          description: "Algumas podem ter ficado guardadas. O horário foi recarregado.",
+        });
+        return;
+      }
+      toast.error("Não foi possível guardar as alterações.", {
+        description: "Nada foi alterado.",
+      });
+    });
+
+    toast(notice.title, {
+      id: toastId,
+      description: notice.description,
+      action: {
+        label: "Desfazer",
+        onClick: () => {
+          undone = true;
+          revertLocal();
+          void Promise.allSettled(requests.map((request) => send(request, "revert"))).then(
+            (results) => {
+              if (results.some((result) => result.status === "rejected")) {
+                toast.error("Não foi possível desfazer a alteração.");
+              }
+            },
+          );
+        },
+      },
+    });
   };
 
   // Whether `override` would strip a session that has turmas of all of them.
@@ -464,14 +490,11 @@ export default function SchedulePage() {
     if (!plan) return true;
     const scope = await chooseWeekScope([plan]);
     if (!scope) return false;
-    const undo = executeChange(plan, scope);
     const warning = warningFor(editing, nextState);
     const move = `${slotLabel(editing.weekday, editing.startTime)} → ${slotLabel(nextState.selectedWeekday, nextHhmm)}`;
-    notifyChange({
-      sessionIds: [editing.sessionId],
+    commitPlans([plan], scope, {
       title: eventLabel(editing),
       description: warning ? `${move} — ${warning}.` : `${move}.`,
-      undo,
     });
     return true;
   };
@@ -508,12 +531,9 @@ export default function SchedulePage() {
     if (plans.length > 0) {
       const scope = await chooseWeekScope(plans);
       if (!scope) return;
-      const undos = plans.map((plan) => executeChange(plan, scope));
-      notifyChange({
-        sessionIds: [a.sessionId, b.sessionId],
+      commitPlans(plans, scope, {
         title: "Aulas trocadas",
         description: `${eventLabel(a)} (${slotLabel(a.weekday, a.startTime)}) ↔ ${eventLabel(b)} (${slotLabel(b.weekday, b.startTime)})`,
-        undo: () => undos.forEach((undo) => undo()),
       });
     }
     closeEditor();
@@ -565,12 +585,9 @@ export default function SchedulePage() {
     if (plans.length > 0) {
       const scope = await chooseWeekScope(plans);
       if (!scope) return;
-      const undos = plans.map((plan) => executeChange(plan, scope));
-      notifyChange({
-        sessionIds: plans.map((plan) => plan.ev.sessionId),
+      commitPlans(plans, scope, {
         title: `${plans.length} aulas movidas`,
         description: moves.join(" · "),
-        undo: () => undos.forEach((undo) => undo()),
       });
     }
     setSelectedSessionIds(new Set());
@@ -604,13 +621,10 @@ export default function SchedulePage() {
       const scope = await chooseWeekScope([plan]);
       // Cancelled: keep the drawer open so the draft isn't lost.
       if (!scope) return;
-      const undo = executeChange(plan, scope);
       const warning = warningFor(editing, formState);
-      notifyChange({
-        sessionIds: [editing.sessionId],
+      commitPlans([plan], scope, {
         title: eventLabel(editing),
         description: warning ? `Guardado — ${warning}.` : "Alterações guardadas.",
-        undo,
       });
     }
     closeEditor();
