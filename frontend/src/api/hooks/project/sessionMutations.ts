@@ -6,6 +6,16 @@ import type { ApiResponse } from "@/types/api";
 import type { SessionPatch, SessionResponse } from "@/types/project/sessions";
 
 /**
+ * Every session save of a project shares this scope, so TanStack Query runs
+ * them one at a time in the order they were sent. Without it an undo clicked
+ * right after a change could reach the server before the change it undoes,
+ * leaving the change in place.
+ */
+export function sessionMutationScope(projectId: string): { id: string } {
+  return { id: `project-sessions-${projectId}` };
+}
+
+/**
  * Move/edit a session. While `FLAGS.sessionMutations` is off the
  * mutation resolves with null and persists nothing — unsaved changes live in
  * the local-edit layer (`useLocalSessionEdits`) instead, so callers share one
@@ -14,6 +24,7 @@ import type { SessionPatch, SessionResponse } from "@/types/project/sessions";
 export function useUpdateSession(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    scope: sessionMutationScope(projectId),
     mutationFn: async ({
       sessionId,
       patch,
