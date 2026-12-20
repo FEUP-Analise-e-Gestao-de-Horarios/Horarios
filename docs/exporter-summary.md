@@ -519,8 +519,7 @@ Beyond the main request/response and UI files, a few supporting files are releva
 - `frontend/src/types/exporter.ts`: frontend type definitions for expanded and compact payloads;
 - `frontend/src/utils/exporter/conflicts.ts`: conflict lookups and anchor generation;
 - `frontend/src/utils/exporter/modificationPlan.ts`: exchange clustering and dependency label mapping;
-- `frontend/src/utils/exporter/dashboardNavigation.ts`: detail-page helpers for conflict highlighting;
-- `scripts/generate-exporter-changes.py`: helper script for creating exporter-visible changes in `general_database.db` for testing.
+- `frontend/src/utils/exporter/dashboardNavigation.ts`: detail-page helpers for conflict highlighting.
 
 There are also exporter-focused tests in both backend and frontend utility files, including tests around compact expansion, conflict navigation helpers, modification-plan grouping, and plain-text generation.
 
