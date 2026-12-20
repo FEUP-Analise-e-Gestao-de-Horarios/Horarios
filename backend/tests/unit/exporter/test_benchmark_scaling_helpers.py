@@ -2,7 +2,7 @@
 
 Statistics and artifact-serialization helpers used by the exporter scaling
 benchmark. No database is touched here (the DB-backed mutation helpers are
-covered by the in-repo ``src/exporter/tests.py``); these pin the maths and the
+covered by ``tests/integration/test_exporter_app.py``); these pin the maths and the
 JSON/CSV artifact shape.
 """
 

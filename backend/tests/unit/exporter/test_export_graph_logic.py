@@ -2,7 +2,7 @@
 
 These exercise the graph algorithm without a database by constructing an
 ``ExportGraph`` via ``__new__`` and setting only the attributes each method
-reads (the same technique the in-repo ``src/exporter/tests.py`` uses). The
+reads (the same technique ``tests/integration/test_exporter_app.py`` uses). The
 end-to-end pipeline against a real seeded database is covered separately in
 ``tests/integration/test_export_graph_pipeline.py``.
 """
