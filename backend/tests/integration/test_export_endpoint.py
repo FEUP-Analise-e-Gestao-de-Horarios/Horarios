@@ -2,8 +2,7 @@
 
 Drives the whole exporter pipeline through the Django test client against two
 seeded per-project SQLite files: auth/project guards, the diff → conflicts →
-modification-steps computation, compact/expanded response formatting, and the
-export cache (cache hit vs forced recalculation).
+modification-steps computation, and compact/expanded response formatting.
 """
 
 import json
@@ -11,7 +10,6 @@ import json
 from django.test import Client
 from pytest import mark
 
-from src.projects.projects_db.dao.export_cache_dao import ExportCacheDAO
 from tests.integration._export_seed import (
     CLASS_A,
     CLASS_B,
@@ -159,7 +157,7 @@ def test_malformed_json_body_is_tolerated(auth_client: Client, export_dbs) -> No
     response = _post(auth_client, export_dbs.project_id, "this is not json")
 
     assert response.status_code == 200
-    # Defaults kick in (compact, recalc off), and the move is still computed.
+    # Defaults kick in (compact), and the move is still computed.
     data = response.json()["data"]
     assert data["format"] == "compact_export_v1"
     assert len(data["modification_steps"]) == 1
@@ -305,76 +303,23 @@ def test_room_conflict_is_reported(auth_client: Client, export_dbs) -> None:
 
 
 # ---------------------------------------------------------------------------
-# -- Caching
+# -- Recomputation
 # ---------------------------------------------------------------------------
 
 
-def test_second_call_is_served_from_cache(auth_client: Client, export_dbs) -> None:
+def test_repeated_calls_recompute_the_same_payload(auth_client: Client, export_dbs) -> None:
     _seed_move(export_dbs)
 
     first = _post(auth_client, export_dbs.project_id, {})
     second = _post(auth_client, export_dbs.project_id, {})
 
+    # Nothing is cached: every call computes, and unchanged data gives equal output.
     assert first.json()["message"] == "Project export computed successfully"
-    assert second.json()["message"] == "Project export loaded from cache"
-    # The cached payload matches the freshly computed one.
+    assert second.json()["message"] == "Project export computed successfully"
     assert second.json()["data"] == first.json()["data"]
 
 
-def test_legacy_non_compact_cache_is_discarded_and_recomputed(
-    auth_client: Client,
-    export_dbs,
-) -> None:
-    _seed_move(export_dbs)
-
-    # Simulate a cache entry written in an old, non-compact format.
-    ExportCacheDAO(export_dbs.general).replace_project_export_payload({"legacy": "payload"})
-    export_dbs.general.commit()
-
-    response = _post(auth_client, export_dbs.project_id, {})
-
-    assert response.status_code == 200
-    body = response.json()
-    # The stale entry is dropped and a fresh compact payload is computed.
-    assert body["message"] == "Project export computed successfully"
-    assert body["data"]["format"] == "compact_export_v1"
-    assert len(body["data"]["modification_steps"]) == 1
-
-
-def test_recalculate_flag_forces_recomputation(auth_client: Client, export_dbs) -> None:
-    _seed_move(export_dbs)
-
-    _post(auth_client, export_dbs.project_id, {})
-    recomputed = _post(auth_client, export_dbs.project_id, {"recalculate_export_graph": True})
-
-    assert recomputed.json()["message"] == "Project export computed successfully"
-    assert len(recomputed.json()["data"]["modification_steps"]) == 1
-
-
-def test_reuses_cached_modification_steps_when_only_payload_cache_cleared(
-    auth_client: Client,
-    export_dbs,
-) -> None:
-    _seed_move(export_dbs)
-
-    # First call fills both the compact payload cache and the modification-step
-    # cache. Clearing only the payload cache forces a recompute of conflicts
-    # while the cached modification steps are reused.
-    _post(auth_client, export_dbs.project_id, {})
-    ExportCacheDAO(export_dbs.general).clear_project_export_payload()
-    export_dbs.general.commit()
-
-    response = _post(auth_client, export_dbs.project_id, {})
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["message"] == "Project export computed successfully"
-    steps = body["data"]["modification_steps"]
-    assert len(steps) == 1
-    assert steps[0]["type"] == "move"
-
-
-def test_cached_modification_steps_are_not_reused_after_a_session_edit(
+def test_export_reflects_a_session_edit_made_through_the_api(
     auth_client: Client,
     export_dbs,
 ) -> None:
@@ -395,8 +340,6 @@ def test_cached_modification_steps_are_not_reused_after_a_session_edit(
     first = _post(auth_client, export_dbs.project_id, {})
     assert len(first.json()["data"]["modification_steps"]) == 1
 
-    # Editing the second session through the API marks the export as dirty, so
-    # the step cache filled by the first call must not be served again.
     patched = auth_client.patch(
         f"/api/projects/{export_dbs.project_id}/sessions/{other_session}",
         data=json.dumps({"start_time": 1600}),
@@ -407,23 +350,7 @@ def test_cached_modification_steps_are_not_reused_after_a_session_edit(
     response = _post(auth_client, export_dbs.project_id, {})
 
     assert response.status_code == 200
-    body = response.json()
-    assert body["message"] == "Project export computed successfully"
-    assert len(body["data"]["modification_steps"]) == 2
-
-
-def test_cache_returns_requested_format(auth_client: Client, export_dbs) -> None:
-    _seed_move(export_dbs)
-
-    # Prime the cache with a compact computation.
-    _post(auth_client, export_dbs.project_id, {})
-    # Then request the cached data in expanded form.
-    cached_expanded = _post(auth_client, export_dbs.project_id, {"payload_format": "expanded"})
-
-    assert cached_expanded.json()["message"] == "Project export loaded from cache"
-    data = cached_expanded.json()["data"]
-    assert "format" not in data
-    assert data["modification_steps"][0]["type"] == "move"
+    assert len(response.json()["data"]["modification_steps"]) == 2
 
 
 # ---------------------------------------------------------------------------

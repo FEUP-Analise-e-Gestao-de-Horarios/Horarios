@@ -61,11 +61,6 @@ def main() -> int:
         default="compact",
     )
     parser.add_argument(
-        "--recalculate",
-        choices=("true", "false"),
-        default="true",
-    )
-    parser.add_argument(
         "--keep-temp-dbs",
         action="store_true",
         help="Keep copied project DB directories under the output directory for inspection.",
@@ -113,7 +108,6 @@ def main() -> int:
         if args.project_id is not None
         else f"project_dir:{source_project_dir}"
     )
-    recalculate = args.recalculate == "true"
     seed = args.seed if args.seed is not None else DEFAULT_BENCHMARK_SEED
 
     if args.project_id is not None:
@@ -147,7 +141,6 @@ def main() -> int:
                 )
                 benchmark = run_export_benchmark(
                     project_id,
-                    recalculate=recalculate,
                     payload_format=args.payload_format,
                     projects_db_path=temp_projects_root,
                 )
@@ -185,7 +178,6 @@ def main() -> int:
         sizes=args.sizes,
         repetitions=args.repetitions,
         seed=seed,
-        recalculate=recalculate,
         payload_format=args.payload_format,
         records=records,
         git_commit=git_commit,

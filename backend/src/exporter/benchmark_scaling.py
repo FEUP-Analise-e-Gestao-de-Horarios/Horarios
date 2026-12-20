@@ -16,8 +16,6 @@ from sqlalchemy.orm import selectinload
 
 from src.exporter.benchmark_runtime import ExportBenchmarkResult, general_db_path, initial_db_path
 from src.exporter.export_graph_utils import convert_to_minutes
-from src.projects.projects_db.dao.export_cache_dao import ExportCacheDAO
-from src.projects.projects_db.dao.modified_session_dao import ModifiedSessionDAO
 from src.projects.projects_db.dao.session_dao import SessionDAO
 from src.projects.projects_db.models.room import Room
 from src.projects.projects_db.models.session import Session
@@ -253,8 +251,6 @@ def mutate_project_for_benchmark(
                 session.delete(removable)
                 removed_session_ids.append(str(removable.id))
 
-        ExportCacheDAO(session).clear_project_export_payload()
-        ModifiedSessionDAO(session).clear_modification_steps()
         session.commit()
 
     actual_changed_sessions = count_changed_sessions(project_id, projects_db_path=projects_db_path)
@@ -392,7 +388,6 @@ def build_scaling_artifact(
     sizes: list[int],
     repetitions: int,
     seed: int,
-    recalculate: bool,
     payload_format: str,
     records: list[ScalingRunRecord],
     git_commit: str | None,
@@ -424,7 +419,6 @@ def build_scaling_artifact(
         "sizes": sizes,
         "repetitions": repetitions,
         "seed": seed,
-        "recalculate": recalculate,
         "payload_format": payload_format,
         "git_commit": git_commit,
         "runs": [record.to_dict() for record in records],

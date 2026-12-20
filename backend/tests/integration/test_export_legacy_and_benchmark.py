@@ -6,7 +6,7 @@ Covers the database-backed pieces the pure-logic unit tests can't reach:
   modification ordering opened against real project databases.
 * ``benchmark_scaling`` / ``benchmark_runtime`` — the clean-baseline check, the
   deterministic mutation used to synthesize changed sessions, and a full
-  ``run_export_benchmark`` pass (fresh compute and cache hit).
+  ``run_export_benchmark`` pass.
 """
 
 from pathlib import Path
@@ -192,11 +192,11 @@ def test_mutation_is_deterministic_for_same_seed(export_dbs, tmp_path: Path) -> 
 
 
 # ---------------------------------------------------------------------------
-# -- Benchmark: full run (compute + cache hit)
+# -- Benchmark: full run
 # ---------------------------------------------------------------------------
 
 
-def test_run_export_benchmark_computes_then_hits_cache(export_dbs, tmp_path: Path) -> None:
+def test_run_export_benchmark_computes_the_export(export_dbs, tmp_path: Path) -> None:
     _seed_clean_baseline(export_dbs, count=4)
     mutate_project_for_benchmark(
         export_dbs.project_id,
@@ -205,19 +205,7 @@ def test_run_export_benchmark_computes_then_hits_cache(export_dbs, tmp_path: Pat
         projects_db_path=tmp_path,
     )
 
-    fresh = run_export_benchmark(
-        export_dbs.project_id,
-        recalculate=True,
-        projects_db_path=tmp_path,
-    )
-    assert fresh.cache_hit is False
-    assert fresh.counts.changed_sessions == 2
-    assert fresh.total_ms >= 0.0
+    result = run_export_benchmark(export_dbs.project_id, projects_db_path=tmp_path)
 
-    cached = run_export_benchmark(
-        export_dbs.project_id,
-        recalculate=False,
-        projects_db_path=tmp_path,
-    )
-    assert cached.cache_hit is True
-    assert cached.counts.changed_sessions == 2
+    assert result.counts.changed_sessions == 2
+    assert result.total_ms >= 0.0

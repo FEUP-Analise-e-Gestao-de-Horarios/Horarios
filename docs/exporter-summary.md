@@ -16,7 +16,7 @@ The end-to-end flow is:
 1. the frontend calls `POST /api/projects/<project_id>/export`;
 2. the backend compares `general_database.db` against `initial_database.db`;
 3. the backend computes added/removed sessions, resource conflicts, and ordered modification steps;
-4. the backend compacts and caches the payload;
+4. the backend compacts the payload;
 5. the frontend requests the compact payload, expands it client-side, and renders the exporter page;
 6. the same frontend data model also powers the plain-text download.
 
@@ -38,20 +38,17 @@ Its responsibilities are:
 - verify that the user is authenticated;
 - verify that the project exists;
 - parse the JSON request body;
-- read `recalculate_export_graph` to decide whether to reuse cached exporter data or recompute it;
-- read `payload_format` and return either compact or expanded output, defaulting to compact;
-- load and store exporter cache entries in the project database.
+- read `payload_format` and return either compact or expanded output, defaulting to compact.
 
 The frontend currently sends:
 
 ```json
 {
-  "recalculate_export_graph": false,
   "payload_format": "compact"
 }
 ```
 
-If a valid cached payload already exists and recalculation is not requested, the view returns it immediately with the message `"Project export loaded from cache"`. If not, it recomputes the export, stores the compact result in cache, and returns the formatted payload.
+The export is computed from the two databases on every request and nothing is cached on the server, so the response always reflects the current timetable.
 
 ## Backend Pipeline
 
@@ -230,26 +227,6 @@ Each final modification step includes:
 
 `week_range` is considered contiguous only when consecutive weeks are exactly seven days apart.
 
-### 6. Cached modification steps
-
-The exporter has two caching layers inside the project database.
-
-The first is the full export payload cache, managed by `ExportCacheDAO`:
-
-- cache key: `project_export`;
-- payload stored as JSON text;
-- table created automatically if the project database predates the cache model.
-
-The second is the cached modification-step table, managed by `ModifiedSessionDAO`:
-
-- it stores rendered modification steps per session;
-- it de-duplicates steps by `step_key`;
-- it preserves export order through `modification_number`.
-
-In the current flow, if `recalculate_export_graph` is false, `ProjectExportView` first attempts to reuse the full cached payload. If it must recompute, it may still reuse cached modification steps from `modified_sessions` unless recalculation was explicitly requested.
-
-This split exists because modification ordering used to be a significant portion of exporter cost. Caching the final rendered steps and the full transport payload prevents repeated graph work on warm loads.
-
 ## Payload Shape and Compact Transport
 
 The canonical API schemas live in `backend/src/exporter/schemas.py`.
@@ -257,7 +234,7 @@ The canonical API schemas live in `backend/src/exporter/schemas.py`.
 There are two payload shapes:
 
 - `ProjectExportPayload`: the expanded, legacy frontend-facing view model;
-- `CompactProjectExportPayload`: the compact transport/cache format used by the current request path.
+- `CompactProjectExportPayload`: the compact transport format used by the current request path.
 
 ### Expanded payload
 
@@ -300,10 +277,7 @@ Conflicts then become compact tuples of:
 
 Modification steps also become lighter because the full representative session snapshot is moved into `entities.sessions`.
 
-This compact representation serves two purposes:
-
-- reduce repeated payload size over the API;
-- make the cached exporter payload the same structure that the backend already wants to store.
+This compact representation reduces repeated payload size over the API.
 
 The backend can still expand compact payloads again when a caller requests `payload_format: "expanded"`.
 
@@ -320,7 +294,6 @@ The page uses:
 
 ```ts
 api.post(`/api/projects/${projectId}/export`, {
-  recalculate_export_graph: shouldRecalculate,
   payload_format: "compact",
 });
 ```
@@ -334,7 +307,7 @@ That client-side expansion:
 - restores representative session snapshots for modification steps;
 - expands relation-change payloads for rooms, teachers, and class-subject pairs.
 
-The practical result is that the React UI can continue working with a rich, readable `ProjectExportPayload` while the network and cache layers stay compact.
+The practical result is that the React UI can continue working with a rich, readable `ProjectExportPayload` while the network payload stays compact.
 
 ## Frontend Rendering Flow
 
@@ -506,10 +479,6 @@ Recurring sessions are grouped by original block and shared modifications, with 
 
 The compact payload avoids repeated transport of room, teacher, class, subject, and session display data. The frontend expands it back into a richer model for rendering.
 
-### Dual caching
-
-Caching exists both for the full transport payload and for rendered modification steps. This reduces repeated exporter cost on warm loads and avoids rebuilding the dependency graph unnecessarily.
-
 ## Supporting Files
 
 Beyond the main request/response and UI files, a few supporting files are relevant to understanding or testing the exporter:
@@ -534,7 +503,7 @@ The exporter is already a full end-to-end feature, but its scope is still bounde
 
 ## Conclusion
 
-From a backend perspective, the exporter is a pipeline that compares two timetable databases, detects conflicts, builds a dependency-aware change graph, groups recurring modifications, and stores a compact cached representation.
+From a backend perspective, the exporter is a pipeline that compares two timetable databases, detects conflicts, builds a dependency-aware change graph, groups recurring modifications, and returns a compact representation.
 
 From a frontend perspective, it is a page that fetches the compact export, expands it into a rich view model, renders summaries, conflicts, and modification steps, preserves navigation state while the user investigates timetable details, and produces a downloadable plain-text report from the same data.
 

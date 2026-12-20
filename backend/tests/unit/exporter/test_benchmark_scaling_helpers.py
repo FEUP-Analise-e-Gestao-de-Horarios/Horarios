@@ -32,9 +32,7 @@ def make_benchmark(*, total_ms: float, timings: dict[str, float]) -> ExportBench
     return ExportBenchmarkResult(
         project_id=1,
         projects_db_path=None,
-        recalculate=True,
         payload_format="compact",
-        cache_hit=False,
         counts=BenchmarkCounts(
             changed_sessions=5,
             modification_steps=3,
@@ -275,7 +273,6 @@ def test_build_scaling_artifact_includes_summaries_and_fit() -> None:
         sizes=[5, 10],
         repetitions=1,
         seed=1234,
-        recalculate=True,
         payload_format="compact",
         records=records,
         git_commit="abc123",
@@ -294,7 +291,6 @@ def test_write_scaling_artifacts_writes_json_and_csv(tmp_path: Path) -> None:
         sizes=[5],
         repetitions=1,
         seed=1234,
-        recalculate=True,
         payload_format="compact",
         records=records,
         git_commit=None,

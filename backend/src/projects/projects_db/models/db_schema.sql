@@ -178,49 +178,8 @@ CREATE TABLE parallel_confirmed_candidates (
 -- Exporter
 -----------------------------------------------------------
 
-CREATE TABLE modified_sessions (
-    modification_number  INT PRIMARY KEY,
-    session_id           UUID NOT NULL UNIQUE REFERENCES sessions(id) ON DELETE CASCADE,
-    step_type            TEXT NOT NULL,
-    step_key             TEXT NOT NULL,
-    step_payload         TEXT NOT NULL
-);
-
-CREATE INDEX ix_modified_sessions_session_id ON modified_sessions(session_id);
-CREATE INDEX ix_modified_sessions_modification_number
-    ON modified_sessions(modification_number);
-
-CREATE TABLE export_cache (
-    cache_key   TEXT PRIMARY KEY,
-    payload     TEXT NOT NULL,
-    updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
 -- Exporter work items the user has ticked off.
 CREATE TABLE export_checklist_items (
     item_key    TEXT PRIMARY KEY,
     updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
-
--- Holds the `project_export_dirty` flag ('1' = the cached export is stale).
-CREATE TABLE export_state (
-    key         TEXT PRIMARY KEY,
-    value       TEXT NOT NULL,
-    updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
--- One trigger per (table, action) sets the dirty flag, for INSERT, UPDATE and
--- DELETE on: sessions, session_rooms, session_teachers,
--- sessions_classes_subject, rooms, teachers, classes, subjects.
--- Each is created together with its table (see `models/export_state.py`), is
--- named `export_dirty_<table>_<action>`, and they all share this body:
-CREATE TRIGGER export_dirty_sessions_update
-AFTER UPDATE ON sessions
-BEGIN
-    INSERT OR IGNORE INTO export_state (key, value, updated_at)
-    VALUES ('project_export_dirty', '1', CURRENT_TIMESTAMP);
-    UPDATE export_state
-    SET value = '1',
-        updated_at = CURRENT_TIMESTAMP
-    WHERE key = 'project_export_dirty';
-END;

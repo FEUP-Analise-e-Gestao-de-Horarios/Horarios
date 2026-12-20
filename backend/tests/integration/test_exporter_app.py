@@ -459,9 +459,7 @@ class ExportBenchmarkScalingTests(TestCase):
         benchmark = ExportBenchmarkResult(
             project_id=1,
             projects_db_path=str(Path(self.tmpdir.name)),
-            recalculate=True,
             payload_format="compact",
-            cache_hit=False,
             counts=BenchmarkCounts(
                 changed_sessions=5,
                 modification_steps=3,
@@ -489,7 +487,6 @@ class ExportBenchmarkScalingTests(TestCase):
             sizes=[5],
             repetitions=1,
             seed=1234,
-            recalculate=True,
             payload_format="compact",
             records=[record],
             git_commit="abc123",

@@ -9,11 +9,10 @@ from unittest.mock import patch
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select
 
 from src.exporter.compact_payload import COMPACT_EXPORT_FORMAT, expand_compact_export_payload
 from src.projects.models import Project
-from src.projects.projects_db.dao import ExportCacheDAO, ExportStateDAO
 from src.projects.projects_db.models import (
     Class,
     Degree,
@@ -140,35 +139,9 @@ class SessionDeletionEndpointTests(TestCase):
             },
         )
 
-    def test_export_endpoint_reuses_cached_compact_payload(self) -> None:
+    def test_export_endpoint_reflects_session_data_changes(self) -> None:
         response = self.client.post(
             f"/api/projects/{self.project.pk}/export",
-            data=json.dumps({"recalculate_export_graph": False}),
-            content_type="application/json",
-        )
-        self.assertEqual(response.status_code, HTTPStatus.OK)
-        self.assertEqual(response.json()["message"], "Project export computed successfully")
-        self.assertEqual(response.json()["data"]["format"], COMPACT_EXPORT_FORMAT)
-
-        with patch(
-            "src.projects.views.export.RoomDAO.get_conflicting_slots",
-            side_effect=AssertionError("export conflicts should have been cached"),
-        ):
-            cached_response = self.client.post(
-                f"/api/projects/{self.project.pk}/export",
-                data=json.dumps({"recalculate_export_graph": False}),
-                content_type="application/json",
-            )
-
-        self.assertEqual(cached_response.status_code, HTTPStatus.OK)
-        self.assertEqual(cached_response.json()["message"], "Project export loaded from cache")
-        self.assertEqual(cached_response.json()["data"], response.json()["data"])
-
-    def test_export_endpoint_recomputes_when_session_data_changes(self) -> None:
-        response = self.client.post(
-            f"/api/projects/{self.project.pk}/export",
-            data=json.dumps({"recalculate_export_graph": False}),
-            content_type="application/json",
         )
         self.assertEqual(response.status_code, HTTPStatus.OK)
         self.assertEqual(
@@ -185,8 +158,6 @@ class SessionDeletionEndpointTests(TestCase):
 
         refreshed_response = self.client.post(
             f"/api/projects/{self.project.pk}/export",
-            data=json.dumps({"recalculate_export_graph": False}),
-            content_type="application/json",
         )
 
         self.assertEqual(refreshed_response.status_code, HTTPStatus.OK)
@@ -199,113 +170,10 @@ class SessionDeletionEndpointTests(TestCase):
             9,
         )
 
-        with get_project_session(general_db(self.project.pk)) as db_session:
-            self.assertFalse(ExportStateDAO(db_session).is_project_export_dirty())
-        with get_project_session(initial_db(self.project.pk)) as db_session:
-            self.assertFalse(ExportStateDAO(db_session).is_project_export_dirty())
-
-    def test_export_endpoint_recomputes_when_display_data_changes(self) -> None:
-        response = self.client.post(
-            f"/api/projects/{self.project.pk}/export",
-            data=json.dumps({"recalculate_export_graph": False}),
-            content_type="application/json",
-        )
-        self.assertEqual(response.status_code, HTTPStatus.OK)
-
-        with get_project_session(general_db(self.project.pk)) as db_session:
-            teacher = db_session.get(Teacher, self.teacher_id)
-            self.assertIsNotNone(teacher)
-            assert teacher is not None
-            teacher.name = "Alice Updated"
-            db_session.commit()
-            self.assertTrue(ExportStateDAO(db_session).is_project_export_dirty())
-
-        refreshed_response = self.client.post(
-            f"/api/projects/{self.project.pk}/export",
-            data=json.dumps({"recalculate_export_graph": False}),
-            content_type="application/json",
-        )
-
-        self.assertEqual(refreshed_response.status_code, HTTPStatus.OK)
-        self.assertEqual(
-            refreshed_response.json()["message"],
-            "Project export computed successfully",
-        )
-        with get_project_session(general_db(self.project.pk)) as db_session:
-            self.assertFalse(ExportStateDAO(db_session).is_project_export_dirty())
-
-    def test_export_endpoint_recomputes_when_initial_database_is_dirty(self) -> None:
-        response = self.client.post(
-            f"/api/projects/{self.project.pk}/export",
-            data=json.dumps({"recalculate_export_graph": False}),
-            content_type="application/json",
-        )
-        self.assertEqual(response.status_code, HTTPStatus.OK)
-
-        with get_project_session(initial_db(self.project.pk)) as db_session:
-            db_session.add(Room(name="INITIAL-ONLY", type=None, size=None, seats=None))
-            db_session.commit()
-            self.assertTrue(ExportStateDAO(db_session).is_project_export_dirty())
-
-        refreshed_response = self.client.post(
-            f"/api/projects/{self.project.pk}/export",
-            data=json.dumps({"recalculate_export_graph": False}),
-            content_type="application/json",
-        )
-
-        self.assertEqual(refreshed_response.status_code, HTTPStatus.OK)
-        self.assertEqual(
-            refreshed_response.json()["message"],
-            "Project export computed successfully",
-        )
-        with get_project_session(initial_db(self.project.pk)) as db_session:
-            self.assertFalse(ExportStateDAO(db_session).is_project_export_dirty())
-
-    def test_project_db_has_one_set_of_export_dirty_triggers(self) -> None:
-        # Initialising a database that already exists must not fail or add duplicates.
-        init_engine(general_db(self.project.pk))
-
-        with get_project_session(general_db(self.project.pk)) as db_session:
-            trigger_count = db_session.scalar(
-                text(
-                    """
-                    SELECT COUNT(*)
-                    FROM sqlite_master
-                    WHERE type = 'trigger'
-                      AND name LIKE 'export_dirty_%'
-                    """,
-                ),
-            )
-
-        self.assertEqual(trigger_count, 24)
-
-    def test_export_endpoint_replaces_legacy_expanded_cache(self) -> None:
-        with get_project_session(general_db(self.project.pk)) as db_session:
-            ExportCacheDAO(db_session).replace_project_export_payload(
-                {
-                    "added_removed_sessions": {"added": [], "removed": []},
-                    "rooms_conflicts": [],
-                    "teacher_conflicts": [],
-                    "classes_conflicts": [],
-                    "modification_steps": [],
-                },
-            )
-            db_session.commit()
-
-        response = self.client.post(
-            f"/api/projects/{self.project.pk}/export",
-            data=json.dumps({"recalculate_export_graph": False}),
-            content_type="application/json",
-        )
-
-        self.assertEqual(response.status_code, HTTPStatus.OK)
-        self.assertEqual(response.json()["message"], "Project export computed successfully")
-        self.assertEqual(response.json()["data"]["format"], COMPACT_EXPORT_FORMAT)
-
     def test_export_endpoint_supports_compact_payload_format(self) -> None:
         expanded_response = self.client.post(
             f"/api/projects/{self.project.pk}/export",
-            data=json.dumps({"recalculate_export_graph": True, "payload_format": "expanded"}),
+            data=json.dumps({"payload_format": "expanded"}),
             content_type="application/json",
         )
         compact_response = self.client.post(
@@ -351,7 +219,7 @@ class SessionDeletionEndpointTests(TestCase):
 
         response = self.client.post(
             f"/api/projects/{self.project.pk}/export",
-            data=json.dumps({"recalculate_export_graph": True, "payload_format": "expanded"}),
+            data=json.dumps({"payload_format": "expanded"}),
             content_type="application/json",
         )
 
@@ -376,8 +244,6 @@ class SessionDeletionEndpointTests(TestCase):
         ):
             response = self.client.post(
                 f"/api/projects/{self.project.pk}/export",
-                data=json.dumps({"recalculate_export_graph": True}),
-                content_type="application/json",
             )
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
@@ -403,21 +269,19 @@ class SessionDeletionEndpointTests(TestCase):
             ],
         )
 
-    def test_delete_session_endpoint_clears_export_cache(self) -> None:
-        response = self.client.post(
-            f"/api/projects/{self.project.pk}/export",
-            data=json.dumps({"recalculate_export_graph": False}),
-            content_type="application/json",
-        )
+    def test_export_endpoint_reflects_a_deleted_session(self) -> None:
+        response = self.client.post(f"/api/projects/{self.project.pk}/export")
         self.assertEqual(response.status_code, HTTPStatus.OK)
-
-        with get_project_session(general_db(self.project.pk)) as db_session:
-            self.assertIsNotNone(ExportCacheDAO(db_session).get_project_export_payload())
+        self.assertEqual(len(response.json()["data"]["added_removed_sessions"]["added"]), 1)
 
         delete_response = self.client.delete(
             f"/api/projects/{self.project.pk}/sessions/{self.session_id}",
         )
         self.assertEqual(delete_response.status_code, HTTPStatus.OK)
 
-        with get_project_session(general_db(self.project.pk)) as db_session:
-            self.assertIsNone(ExportCacheDAO(db_session).get_project_export_payload())
+        refreshed_response = self.client.post(f"/api/projects/{self.project.pk}/export")
+        self.assertEqual(refreshed_response.status_code, HTTPStatus.OK)
+        self.assertEqual(
+            refreshed_response.json()["data"]["added_removed_sessions"]["added"],
+            [],
+        )

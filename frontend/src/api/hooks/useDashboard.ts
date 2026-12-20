@@ -1,4 +1,3 @@
-import { useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import { queryKeys } from "@/api/queryKeys";
@@ -8,17 +7,6 @@ import { compactExportToProjectExportPayload } from "@/utils/exporter/exportComp
 
 export { useProject } from "./project/project";
 
-function hasAddedRemovedNavigationData(data: ProjectExportPayload): boolean {
-  return [...data.added_removed_sessions.added, ...data.added_removed_sessions.removed].every(
-    (session) =>
-      !!session.week &&
-      !!session.weekday &&
-      typeof session.start_time === "number" &&
-      typeof session.duration === "number" &&
-      Boolean(session.class_ids?.length || session.room_ids?.length || session.teacher_ids?.length),
-  );
-}
-
 /** `enabled` lets a caller hold the request back until the project is known to
  * be importable — an export POST against an unimported project has no data to
  * read and would only fault the backend's export engine. */
@@ -26,46 +14,19 @@ export function useProjectExport(
   projectId: string,
   { enabled = true }: { enabled?: boolean } = {},
 ) {
-  const recalculateExportGraph = useRef(false);
-  const refreshedAddedRemovedNavigation = useRef(false);
-  const query = useQuery({
+  return useQuery({
     queryKey: queryKeys.projects.export(projectId),
     queryFn: async (): Promise<ProjectExportPayload> => {
-      const shouldRecalculate = recalculateExportGraph.current;
-      recalculateExportGraph.current = false;
       const response = await api.post<ApiResponse<ProjectExportApiPayload>>(
         `/api/projects/${projectId}/export`,
-        { recalculate_export_graph: shouldRecalculate, payload_format: "compact" },
+        { payload_format: "compact" },
       );
-      const data = compactExportToProjectExportPayload(response.data);
-
-      if (
-        !shouldRecalculate &&
-        !refreshedAddedRemovedNavigation.current &&
-        !hasAddedRemovedNavigationData(data)
-      ) {
-        refreshedAddedRemovedNavigation.current = true;
-        const refreshed = await api.post<ApiResponse<ProjectExportApiPayload>>(
-          `/api/projects/${projectId}/export`,
-          { recalculate_export_graph: true, payload_format: "compact" },
-        );
-        return compactExportToProjectExportPayload(refreshed.data);
-      }
-
-      return data;
+      return compactExportToProjectExportPayload(response.data);
     },
     enabled: !!projectId && enabled,
     refetchOnWindowFocus: false,
     staleTime: 0,
   });
-
-  return {
-    ...query,
-    recalculateExportGraph: () => {
-      recalculateExportGraph.current = true;
-      return query.refetch();
-    },
-  };
 }
 
 interface ExportChecklistResponse {

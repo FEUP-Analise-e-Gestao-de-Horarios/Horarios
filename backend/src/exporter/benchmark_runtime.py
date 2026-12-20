@@ -10,20 +10,10 @@ from typing import Any
 from django.conf import settings
 
 from src.core.schemas import SuccessResponse
-from src.exporter.compact_payload import (
-    COMPACT_EXPORT_FORMAT,
-    compact_export_payload,
-    expand_compact_export_payload,
-)
+from src.exporter.compact_payload import compact_export_payload
 from src.exporter.export_graph import ExportGraph
-from src.exporter.schemas import (
-    CompactProjectExportPayload,
-    PayloadFormat,
-    ProjectExportPayload,
-)
+from src.exporter.schemas import PayloadFormat, ProjectExportPayload
 from src.projects.projects_db.dao.class_dao import ClassDAO
-from src.projects.projects_db.dao.export_cache_dao import ExportCacheDAO
-from src.projects.projects_db.dao.modified_session_dao import ModifiedSessionDAO
 from src.projects.projects_db.dao.room_dao import RoomDAO
 from src.projects.projects_db.dao.session_dao import SessionDAO
 from src.projects.projects_db.dao.teacher_dao import TeacherDAO
@@ -46,9 +36,7 @@ class BenchmarkCounts:
 class ExportBenchmarkResult:
     project_id: int
     projects_db_path: str | None
-    recalculate: bool
     payload_format: PayloadFormat
-    cache_hit: bool
     counts: BenchmarkCounts
     payload_kb: dict[str, float]
     response_payload_kb: float
@@ -111,16 +99,9 @@ def _counts_from_payload(payload: ProjectExportPayload) -> BenchmarkCounts:
     )
 
 
-def _model_payload_from_cache(data: dict[str, Any]) -> ProjectExportPayload:
-    if data.get("format") == COMPACT_EXPORT_FORMAT:
-        return expand_compact_export_payload(CompactProjectExportPayload.model_validate(data))
-    return ProjectExportPayload.model_validate(data)
-
-
 def run_export_benchmark(
     project_id: int,
     *,
-    recalculate: bool = True,
     payload_format: PayloadFormat = "compact",
     projects_db_path: Path | None = None,
 ) -> ExportBenchmarkResult:
@@ -138,77 +119,10 @@ def run_export_benchmark(
         measure("init_engine", lambda: init_engine(general_path))
 
         with get_session(general_path) as session:
-            export_cache_dao = measure("export_cache_dao_init", lambda: ExportCacheDAO(session))
-
-            if not recalculate:
-                cached_data = measure(
-                    "export_cache_lookup",
-                    export_cache_dao.get_project_export_payload,
-                )
-                if cached_data is not None and cached_data.get("format") == COMPACT_EXPORT_FORMAT:
-                    expanded_payload = measure(
-                        "expand_cached_payload",
-                        lambda: _model_payload_from_cache(cached_data),
-                    )
-                    response_data = measure(
-                        "response_format",
-                        lambda: ProjectExportView.format_export_payload(
-                            cached_data,
-                            payload_format,
-                        ),
-                    )
-                    response_payload_kb = measure(
-                        "response_json_dump",
-                        lambda: _response_json_kb(
-                            response_data,
-                            "Project export loaded from cache",
-                        ),
-                    )
-                    compact_json_kb = round(
-                        len(json.dumps(cached_data, default=str)) / 1024,
-                        1,
-                    )
-                    expanded_json_kb = round(
-                        len(json.dumps(expanded_payload.model_dump(mode="json"), default=str))
-                        / 1024,
-                        1,
-                    )
-                    timings_ms = {label: round(duration * 1000, 2) for label, duration in timings}
-                    return ExportBenchmarkResult(
-                        project_id=project_id,
-                        projects_db_path=str(projects_db_path)
-                        if projects_db_path is not None
-                        else None,
-                        recalculate=recalculate,
-                        payload_format=payload_format,
-                        cache_hit=True,
-                        counts=_counts_from_payload(expanded_payload),
-                        payload_kb={
-                            "expanded": expanded_json_kb,
-                            "compact": compact_json_kb,
-                        },
-                        response_payload_kb=response_payload_kb,
-                        timings_ms=timings_ms,
-                        total_ms=round(sum(duration for _, duration in timings) * 1000, 2),
-                    )
-
-                if cached_data is not None:
-                    measure("clear_legacy_cache", export_cache_dao.clear_project_export_payload)
-                    measure("cache_commit", session.commit)
-
             session_dao = SessionDAO(session)
-            modified_session_dao = ModifiedSessionDAO(session)
             rooms_dao = RoomDAO(session)
             teachers_dao = TeacherDAO(session)
             class_dao = ClassDAO(session)
-            cached_modification_steps = (
-                []
-                if recalculate
-                else measure(
-                    "modification_step_cache_lookup",
-                    modified_session_dao.get_cached_modification_steps,
-                )
-            )
 
             alias = measure("attach_initial_db", lambda: session_dao.attach_db(initial_path))
             try:
@@ -220,26 +134,18 @@ def run_export_benchmark(
                 teacher_conflicts = measure("teacher_conflicts", teachers_dao.get_conflicting_slots)
                 classes_conflicts = measure("class_conflicts", class_dao.get_conflicting_slots)
 
-                if cached_modification_steps:
-                    modifications = None
-                    modification_steps = cached_modification_steps
-                else:
-                    modifications = measure(
-                        "changes_only",
-                        lambda: session_dao.get_changes_only(alias),
-                    )
-                    export_graph = measure(
-                        "export_graph_init",
-                        lambda: ExportGraph(modifications, project_id),
-                    )
-                    modification_steps = measure(
-                        "build_modification_steps",
-                        export_graph.build_modification_steps,
-                    )
-                    measure(
-                        "cache_modification_steps",
-                        lambda: modified_session_dao.replace_modification_steps(modification_steps),
-                    )
+                modifications = measure(
+                    "changes_only",
+                    lambda: session_dao.get_changes_only(alias),
+                )
+                export_graph = measure(
+                    "export_graph_init",
+                    lambda: ExportGraph(modifications, project_id),
+                )
+                modification_steps = measure(
+                    "build_modification_steps",
+                    export_graph.build_modification_steps,
+                )
             finally:
                 measure("detach_initial_db", lambda: session_dao.detach_db(alias))
 
@@ -279,12 +185,6 @@ def run_export_benchmark(
                     1,
                 ),
             )
-            measure(
-                "export_cache_write",
-                lambda: export_cache_dao.replace_project_export_payload(compact_payload_model),
-            )
-            measure("cache_commit", session.commit)
-
             response_data = measure(
                 "response_format",
                 lambda: ProjectExportView.format_export_payload(
@@ -301,9 +201,7 @@ def run_export_benchmark(
     return ExportBenchmarkResult(
         project_id=project_id,
         projects_db_path=str(projects_db_path) if projects_db_path is not None else None,
-        recalculate=recalculate,
         payload_format=payload_format,
-        cache_hit=False,
         counts=_counts_from_payload(expanded_payload),
         payload_kb={
             "expanded": expanded_json_kb,

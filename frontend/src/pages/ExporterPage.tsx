@@ -80,7 +80,7 @@ export default function ExporterPage() {
             isError={exportResult.isError}
             isFetching={exportResult.isFetching}
             isLoading={exportResult.isLoading}
-            onRecalculate={() => void exportResult.recalculateExportGraph()}
+            onRecalculate={() => void exportResult.refetch()}
             projectName={project.name}
           />
         </div>

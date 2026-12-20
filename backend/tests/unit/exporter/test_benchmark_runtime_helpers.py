@@ -1,8 +1,8 @@
 """Unit tests for the pure helpers in :mod:`src.exporter.benchmark_runtime`.
 
-Path builders, the projects-db override context manager, payload counting and
-cache-model resolution. The full DB-backed ``run_export_benchmark`` is not
-exercised here; these cover the small pure pieces it composes.
+Path builders, the projects-db override context manager and payload counting.
+The full DB-backed ``run_export_benchmark`` is not exercised here; these cover
+the small pure pieces it composes.
 """
 
 from pathlib import Path
@@ -13,15 +13,13 @@ from src.exporter.benchmark_runtime import (
     BenchmarkCounts,
     ExportBenchmarkResult,
     _counts_from_payload,
-    _model_payload_from_cache,
     _response_json_kb,
     general_db_path,
     initial_db_path,
     override_projects_db_path,
     project_db_dir,
 )
-from src.exporter.compact_payload import compact_export_payload
-from src.exporter.schemas import CompactProjectExportPayload, ProjectExportPayload
+from src.exporter.schemas import ProjectExportPayload
 
 # ---------------------------------------------------------------------------
 # -- Path builders
@@ -125,25 +123,6 @@ def test_counts_from_payload_counts_unique_changed_sessions() -> None:
 
 
 # ---------------------------------------------------------------------------
-# -- _model_payload_from_cache
-# ---------------------------------------------------------------------------
-
-
-def test_model_payload_from_cache_expands_compact_format() -> None:
-    compact = compact_export_payload(_payload_with_two_steps()).model_dump(mode="json")
-    result = _model_payload_from_cache(compact)
-    assert isinstance(result, ProjectExportPayload)
-    assert len(result.modification_steps) == 2
-
-
-def test_model_payload_from_cache_validates_expanded_format() -> None:
-    expanded = _payload_with_two_steps().model_dump(mode="json")
-    result = _model_payload_from_cache(expanded)
-    assert isinstance(result, ProjectExportPayload)
-    assert len(result.modification_steps) == 2
-
-
-# ---------------------------------------------------------------------------
 # -- ExportBenchmarkResult.to_dict
 # ---------------------------------------------------------------------------
 
@@ -152,9 +131,7 @@ def test_export_benchmark_result_to_dict() -> None:
     result = ExportBenchmarkResult(
         project_id=1,
         projects_db_path=None,
-        recalculate=True,
         payload_format="compact",
-        cache_hit=False,
         counts=BenchmarkCounts(
             changed_sessions=5,
             modification_steps=3,
@@ -170,13 +147,6 @@ def test_export_benchmark_result_to_dict() -> None:
         total_ms=30.0,
     )
     as_dict = result.to_dict()
-    assert as_dict["cache_hit"] is False
+    assert as_dict["payload_format"] == "compact"
     assert as_dict["counts"]["changed_sessions"] == 5
     assert as_dict["timings_ms"]["build"] == 10.0
-
-
-def test_compact_project_export_payload_used_by_cache_resolution() -> None:
-    # Guards the branch that hands compact cache data to CompactProjectExportPayload.
-    compact = compact_export_payload(_payload_with_two_steps())
-    assert isinstance(compact, CompactProjectExportPayload)
-    assert compact.format == "compact_export_v1"

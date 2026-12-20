@@ -10,15 +10,6 @@ import sys
 from pathlib import Path
 
 
-def parse_bool(value: str) -> bool:
-    normalized = value.strip().lower()
-    if normalized in {"1", "true", "yes", "y"}:
-        return True
-    if normalized in {"0", "false", "no", "n"}:
-        return False
-    raise ValueError(f"Invalid boolean value: {value!r}")
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project_id", type=int)
@@ -31,12 +22,6 @@ def main() -> int:
         "--projects-db-path",
         type=Path,
         help="Override the project database root, useful for benchmarking copied DBs.",
-    )
-    parser.add_argument(
-        "--recalculate",
-        type=parse_bool,
-        default=True,
-        help="Whether to force a full recompute. Defaults to true.",
     )
     parser.add_argument(
         "--payload-format",
@@ -63,7 +48,6 @@ def main() -> int:
 
     result = run_export_benchmark(
         args.project_id,
-        recalculate=args.recalculate,
         payload_format=args.payload_format,
         projects_db_path=args.projects_db_path,
     )

@@ -21,7 +21,6 @@ from src.core.validation import validate_query_params, validate_request_body
 from src.projects.models import Project
 from src.projects.projects_db.dao import (
     ClassDAO,
-    ExportCacheDAO,
     RoomDAO,
     SessionClassSubjectDAO,
     SessionDAO,
@@ -29,7 +28,6 @@ from src.projects.projects_db.dao import (
     TeacherDAO,
     YearDAO,
 )
-from src.projects.projects_db.dao.modified_session_dao import ModifiedSessionDAO
 from src.projects.projects_db.models.session import Session as SessionRow
 from src.projects.projects_db.paths import general_db
 from src.projects.projects_db.registry import get_session as get_project_session
@@ -231,8 +229,6 @@ class ProjectSessionView(View):
             if not deleted:
                 return SessionNotFoundResponse()
 
-            ExportCacheDAO(db_session).clear_project_export_payload()
-            ModifiedSessionDAO(db_session).clear_modification_steps()
             db_session.commit()
 
         return JsonResponse(
