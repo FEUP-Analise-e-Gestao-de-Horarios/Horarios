@@ -105,8 +105,17 @@ STATICFILES_DIRS = [SRC_DIR / "static"] if (SRC_DIR / "static").is_dir() else []
 
 
 # ── Email ─────────────────────────────────────────────────────────────────────
-EMAIL_HOST = os.environ.get("EMAIL_HOST", "smtp.gmail.com")
-EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
-EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
-EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
-EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "True") == "True"
+# The SMTP account doubles as the sender address of outgoing mail.
+EMAIL_SENDER = os.environ.get("EMAIL_HOST_USER", "")
+MAILERS = {
+    "default": {
+        "BACKEND": "django.core.mail.backends.smtp.EmailBackend",
+        "OPTIONS": {
+            "host": os.environ.get("EMAIL_HOST", "smtp.gmail.com"),
+            "port": int(os.environ.get("EMAIL_PORT", "587")),
+            "username": EMAIL_SENDER,
+            "password": os.environ.get("EMAIL_HOST_PASSWORD", ""),
+            "use_tls": os.environ.get("EMAIL_USE_TLS", "True") == "True",
+        },
+    },
+}

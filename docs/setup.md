@@ -25,7 +25,7 @@ The remaining variables have sensible defaults for local development and can be 
 
 ## 3. Install local tools for development
 
-### Python 3.14
+### Python 3.15
 
 We recommend [pyenv](https://github.com/pyenv/pyenv) to manage Python versions:
 
@@ -33,9 +33,9 @@ We recommend [pyenv](https://github.com/pyenv/pyenv) to manage Python versions:
 # Install pyenv (if not already installed)
 curl https://pyenv.run | bash
 
-# Install Python 3.14
-pyenv install 3.14
-pyenv local 3.14   # pins the version for this directory
+# Install Python 3.15
+pyenv install 3.15
+pyenv local 3.15   # pins the version for this directory
 ```
 
 ### uv

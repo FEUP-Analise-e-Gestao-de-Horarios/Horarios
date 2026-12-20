@@ -232,7 +232,7 @@ def test_run_creates_sessions_spanning_two_weeks(
             select(func.count(func.distinct(SessionModel.original_block_id))),
         )
         assert distinct_blocks == 4
-        weeks = set(db.scalars(select(SessionModel.week.distinct())).all())
+        weeks = set(db.scalars(select(SessionModel.week).distinct()).all())
         assert weeks == {WEEK_1, WEEK_2}
     finally:
         db.close()

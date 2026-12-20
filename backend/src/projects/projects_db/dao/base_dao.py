@@ -1,7 +1,7 @@
 import random
 import re
 import string
-from collections.abc import Hashable, Sequence
+from collections.abc import Hashable, Iterable, Sequence
 from pathlib import Path
 from typing import Any, TypedDict, TypeVar
 from uuid import UUID
@@ -365,3 +365,16 @@ class BaseDAO[T: Base]:
         validated_alias = self._validate_db_alias(alias)
         conn = self.session.connection()
         conn.execute(text(f"DETACH DATABASE {self._quote_identifier(validated_alias)}"))
+
+    def find_missing(self, ids: Iterable[UUID]) -> list[UUID]:
+        """Return the subset of `ids` that don't match any row of this model.
+
+        Deduplicates the input; order is not preserved.
+        """
+        unique = set(ids)
+        if not unique:
+            return []
+        existing = set(
+            self.session.scalars(select(self.model.id).where(self.model.id.in_(unique))).all(),
+        )
+        return list(unique - existing)

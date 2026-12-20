@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from pytest_django.fixtures import SettingsWrapper
+from pytest_django import Settings
 from sqlalchemy.orm import Session
 
 from src.projects.models import Project
@@ -34,7 +34,7 @@ class ExportDBs:
 @pytest.fixture
 def export_dbs(
     project: Project,
-    settings: SettingsWrapper,
+    settings: Settings,
     tmp_path: Path,
 ) -> Iterator[ExportDBs]:
     """Provision the initial + general project databases and yield both sessions.

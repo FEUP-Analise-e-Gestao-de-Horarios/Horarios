@@ -25,7 +25,7 @@ export default function ParallelHeader({
           { key: "horario", label: "Horário", onClick: onBack },
           { key: "dados", label: "Dados", onClick: onNavigateDashboard },
           { key: "exportar", label: "Exportar", onClick: onNavigateExport },
-          { key: "inicio", label: "Início", onClick: onNavigateHome },
+          { key: "inicio", label: "Início", onClick: onNavigateHome, primary: true },
         ]}
       />
 

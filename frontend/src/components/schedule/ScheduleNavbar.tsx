@@ -109,7 +109,7 @@ export default function ScheduleNavbar({
             to: buildPath(ROUTES.PARALLEL_SESSIONS, { projectId }),
           },
           { key: "exportar", label: "Exportar", to: buildPath(ROUTES.EXPORT, { projectId }) },
-          { key: "inicio", label: "Início", to: ROUTES.HOME },
+          { key: "inicio", label: "Início", to: ROUTES.HOME, primary: true },
         ]}
       />
 

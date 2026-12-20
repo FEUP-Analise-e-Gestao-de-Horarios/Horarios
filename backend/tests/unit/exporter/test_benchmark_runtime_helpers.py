@@ -7,7 +7,7 @@ exercised here; these cover the small pure pieces it composes.
 
 from pathlib import Path
 
-from pytest_django.fixtures import SettingsWrapper
+from pytest_django import Settings
 
 from src.exporter.benchmark_runtime import (
     BenchmarkCounts,
@@ -35,7 +35,7 @@ def test_path_builders_with_explicit_root() -> None:
     assert initial_db_path(7, root) == root / "7" / "initial_database.db"
 
 
-def test_path_builders_fall_back_to_settings(settings: SettingsWrapper, tmp_path: Path) -> None:
+def test_path_builders_fall_back_to_settings(settings: Settings, tmp_path: Path) -> None:
     settings.PROJECTS_DB_PATH = tmp_path
     assert project_db_dir(3) == tmp_path / "3"
     assert general_db_path(3) == tmp_path / "3" / "general_database.db"
@@ -47,7 +47,7 @@ def test_path_builders_fall_back_to_settings(settings: SettingsWrapper, tmp_path
 
 
 def test_override_projects_db_path_swaps_and_restores(
-    settings: SettingsWrapper,
+    settings: Settings,
     tmp_path: Path,
 ) -> None:
     original = tmp_path / "original"
@@ -60,7 +60,7 @@ def test_override_projects_db_path_swaps_and_restores(
 
 
 def test_override_projects_db_path_none_is_a_noop(
-    settings: SettingsWrapper,
+    settings: Settings,
     tmp_path: Path,
 ) -> None:
     settings.PROJECTS_DB_PATH = tmp_path

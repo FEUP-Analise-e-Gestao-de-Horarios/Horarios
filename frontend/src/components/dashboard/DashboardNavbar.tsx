@@ -15,11 +15,11 @@ export default function DashboardNavbar({ projectId, isReady }: DashboardNavbarP
   const exportPath = buildPath(ROUTES.EXPORT, { projectId });
   const { pathname } = useLocation();
   // The detail pages (degree, teacher, room, …) share this navbar, so "Dados"
-  // is the way back up to the dashboard from them — but on the dashboard itself
-  // it leads nowhere and is only the dropdown handle.
+  // is still shown there as the way back up to the dashboard — only on the
+  // dashboard's own root page is it the current page and omitted.
   const isOnDashboard = pathname === dashboardPath;
-  // The exporter reuses this navbar, so the trigger has to name whichever of
-  // the two pages we are actually on.
+  // The exporter reuses this navbar; there "Exportar" is the current page
+  // and omitted instead.
   const isOnExporter = pathname === exportPath;
   const isDashboardRoute = pathname === dashboardPath || pathname.startsWith(`${dashboardPath}/`);
   const [searchParams] = useSearchParams();
@@ -34,8 +34,8 @@ export default function DashboardNavbar({ projectId, isReady }: DashboardNavbarP
     {
       key: "dados",
       label: "Dados",
-      to: isOnDashboard ? undefined : dashboardPath,
-      current: !isOnExporter,
+      to: dashboardPath,
+      current: isOnDashboard,
     },
     {
       key: "horario",
@@ -54,16 +54,16 @@ export default function DashboardNavbar({ projectId, isReady }: DashboardNavbarP
     {
       key: "exportar",
       label: "Exportar",
-      to: isOnExporter ? undefined : exportPath,
+      to: exportPath,
       current: isOnExporter,
       disabled: !isReady,
       disabledTitle: "Exportação ainda não disponível",
     },
-    { key: "inicio", label: "Início", to: ROUTES.HOME },
+    { key: "inicio", label: "Início", to: ROUTES.HOME, primary: true },
   ];
 
   return (
-    <header className="px-6 py-3 bg-[#1e2028] flex items-center gap-2 border-b border-gray-700">
+    <header className="px-6 py-3 bg-[#1e2028] flex items-center gap-2 flex-wrap border-b border-gray-700">
       <MainNavMenu items={items} />
       {isDashboardRoute && !isExporterContext && (
         <button
