@@ -1,8 +1,7 @@
 FROM python:3.15-slim
 
 RUN useradd --uid 1000 --create-home appuser
-ARG UV_VERSION=0.11.3
-RUN python -m pip install --no-cache-dir "uv==${UV_VERSION}"
+COPY --from=ghcr.io/astral-sh/uv:0.11.3 /uv /uvx /bin/
 
 WORKDIR /workspace/backend
 
