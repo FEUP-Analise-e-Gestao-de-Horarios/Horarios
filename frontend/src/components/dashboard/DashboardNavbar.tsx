@@ -40,7 +40,7 @@ export default function DashboardNavbar({ projectId, isReady }: DashboardNavbarP
   ];
 
   return (
-    <header className="px-6 py-3 bg-[#1e2028] flex items-center gap-2 border-b border-gray-700">
+    <header className="px-6 py-3 bg-[#1e2028] flex items-center gap-2 flex-wrap border-b border-gray-700">
       <MainNavMenu items={items} />
     </header>
   );
