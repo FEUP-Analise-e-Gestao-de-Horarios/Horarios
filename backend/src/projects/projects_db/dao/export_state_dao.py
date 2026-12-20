@@ -1,11 +1,13 @@
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from src.projects.projects_db.models.export_state import EXPORT_DIRTY_KEY
+
 
 class ExportStateDAO:
     """Data access for exporter invalidation state in a project database."""
 
-    DIRTY_KEY = "project_export_dirty"
+    DIRTY_KEY = EXPORT_DIRTY_KEY
 
     def __init__(self, session: Session) -> None:
         self.session = session

@@ -14,7 +14,6 @@ from sqlalchemy import func, select, text
 from src.exporter.compact_payload import COMPACT_EXPORT_FORMAT, expand_compact_export_payload
 from src.projects.models import Project
 from src.projects.projects_db.dao import ExportCacheDAO, ExportStateDAO
-from src.projects.projects_db.migrations import PROJECT_DB_MIGRATIONS
 from src.projects.projects_db.models import (
     Class,
     Degree,
@@ -262,21 +261,11 @@ class SessionDeletionEndpointTests(TestCase):
         with get_project_session(initial_db(self.project.pk)) as db_session:
             self.assertFalse(ExportStateDAO(db_session).is_project_export_dirty())
 
-    def test_project_db_migration_records_dirty_trigger_migration_once(self) -> None:
-        migration_id = PROJECT_DB_MIGRATIONS[0][0]
+    def test_project_db_has_one_set_of_export_dirty_triggers(self) -> None:
+        # Initialising a database that already exists must not fail or add duplicates.
         init_engine(general_db(self.project.pk))
 
         with get_project_session(general_db(self.project.pk)) as db_session:
-            applied_count = db_session.scalar(
-                text(
-                    """
-                    SELECT COUNT(*)
-                    FROM project_db_migrations
-                    WHERE migration_id = :migration_id
-                    """,
-                ),
-                {"migration_id": migration_id},
-            )
             trigger_count = db_session.scalar(
                 text(
                     """
@@ -288,7 +277,6 @@ class SessionDeletionEndpointTests(TestCase):
                 ),
             )
 
-        self.assertEqual(applied_count, 1)
         self.assertEqual(trigger_count, 24)
 
     def test_export_endpoint_replaces_legacy_expanded_cache(self) -> None:

@@ -1,8 +1,11 @@
+from src.projects.projects_db.base import Base
+
 from .class_ import Class
 from .class_red_block import ClassRedBlock
 from .degree import Degree
 from .export_cache import ExportCache
 from .export_checklist_item import ExportChecklistItem
+from .export_state import ExportState, register_export_dirty_triggers
 from .modified_session import ModifiedSession
 from .parallel_block_group_member import ParallelBlockGroupMember
 from .parallel_confirmed_candidate import ParallelConfirmedCandidate
@@ -21,6 +24,7 @@ __all__ = [
     "Degree",
     "ExportCache",
     "ExportChecklistItem",
+    "ExportState",
     "ModifiedSession",
     "ParallelBlockGroupMember",
     "ParallelConfirmedCandidate",
@@ -33,3 +37,6 @@ __all__ = [
     "TeacherRedBlock",
     "Year",
 ]
+
+# Every model above must be imported first: the triggers attach to their tables.
+register_export_dirty_triggers(Base.metadata)

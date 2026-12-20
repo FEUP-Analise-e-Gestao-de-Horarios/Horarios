@@ -202,31 +202,18 @@ CREATE TABLE export_checklist_items (
     updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-
------------------------------------------------------------
--- Migrations
------------------------------------------------------------
-
--- The tables and triggers below are not ORM models: they are created by the
--- per-project migrations in `projects_db/migrations/`, which run whenever a
--- project database is opened through `init_engine`.
-
-CREATE TABLE project_db_migrations (
-    migration_id  TEXT PRIMARY KEY,
-    applied_at    DATETIME DEFAULT CURRENT_TIMESTAMP
-);
-
 -- Holds the `project_export_dirty` flag ('1' = the cached export is stale).
 CREATE TABLE export_state (
     key         TEXT PRIMARY KEY,
     value       TEXT NOT NULL,
-    updated_at  DATETIME DEFAULT CURRENT_TIMESTAMP
+    updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 -- One trigger per (table, action) sets the dirty flag, for INSERT, UPDATE and
 -- DELETE on: sessions, session_rooms, session_teachers,
 -- sessions_classes_subject, rooms, teachers, classes, subjects.
--- They are named `export_dirty_<table>_<action>` and all share this body:
+-- Each is created together with its table (see `models/export_state.py`), is
+-- named `export_dirty_<table>_<action>`, and they all share this body:
 CREATE TRIGGER export_dirty_sessions_update
 AFTER UPDATE ON sessions
 BEGIN

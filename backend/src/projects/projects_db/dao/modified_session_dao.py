@@ -3,7 +3,7 @@ from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from src.projects.projects_db.dao.base_dao import BaseDAO
@@ -15,27 +15,6 @@ class ModifiedSessionDAO(BaseDAO[ModifiedSession]):
 
     def __init__(self, session: Session, flush_on_create: bool = True) -> None:
         super().__init__(ModifiedSession, session, flush_on_create=flush_on_create)
-        self.ensure_cache_columns()
-
-    def ensure_cache_columns(self) -> None:
-        """Add cache payload columns for project DBs created before this model changed."""
-        columns = {
-            row["name"]
-            for row in self.session.execute(text("PRAGMA table_info(modified_sessions)")).mappings()
-        }
-
-        if "step_key" not in columns:
-            self.session.execute(
-                text("ALTER TABLE modified_sessions ADD COLUMN step_key TEXT NOT NULL DEFAULT ''"),
-            )
-
-        if "step_payload" not in columns:
-            self.session.execute(
-                text(
-                    "ALTER TABLE modified_sessions "
-                    "ADD COLUMN step_payload TEXT NOT NULL DEFAULT ''",
-                ),
-            )
 
     @staticmethod
     def normalize_id(value: Any) -> str:
