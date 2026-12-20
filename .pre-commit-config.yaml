@@ -18,27 +18,27 @@ repos:
       - id: frontend-typecheck
         name: frontend typecheck (tsc)
         language: system
-        entry: scripts/run-frontend-hook.sh typecheck
+        entry: bash -c 'cd frontend && npm run typecheck'
         pass_filenames: false
         files: ^frontend/
 
       - id: frontend-lint
         name: frontend lint (eslint)
         language: system
-        entry: scripts/run-frontend-hook.sh lint
+        entry: bash -c 'cd frontend && npm run lint'
         pass_filenames: false
         files: ^frontend/
 
       - id: frontend-format
         name: frontend format (prettier)
         language: system
-        entry: scripts/run-frontend-hook.sh format --check-git-diff
+        entry: bash -c 'cd frontend && npm run format && git diff --exit-code --quiet'
         pass_filenames: false
         files: ^frontend/
 
       - id: frontend-test
         name: frontend test (vitest)
         language: system
-        entry: scripts/run-frontend-hook.sh test
+        entry: bash -c 'cd frontend && npm test --silent'
         pass_filenames: false
         files: ^frontend/
