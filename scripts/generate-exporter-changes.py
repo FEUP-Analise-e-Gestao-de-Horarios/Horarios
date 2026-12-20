@@ -1,4 +1,8 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.15"
+# dependencies = []
+# ///
 """Create artificial exporter-visible changes in a project database.
 
 The exporter compares a project's ``general_database.db`` against its
@@ -6,10 +10,10 @@ The exporter compares a project's ``general_database.db`` against its
 exporter can report realistic added, removed, and modified sessions.
 
 Examples:
-    python3 scripts/generate-exporter-changes.py --project-id 1
-    python3 scripts/generate-exporter-changes.py --project-id 1 --transitive-chain
-    python3 scripts/generate-exporter-changes.py --db databases/projects/1/general_database.db
-    python3 scripts/generate-exporter-changes.py --project-id 1 --dry-run
+    uv run scripts/generate-exporter-changes.py --project-id 1
+    uv run scripts/generate-exporter-changes.py --project-id 1 --transitive-chain
+    uv run scripts/generate-exporter-changes.py --db databases/projects/1/general_database.db
+    uv run scripts/generate-exporter-changes.py --project-id 1 --dry-run
 """
 
 from __future__ import annotations
