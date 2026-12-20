@@ -16,6 +16,7 @@ from tests.integration._export_seed import (
     CLASS_A,
     CLASS_B,
     ROOM_A,
+    ROOM_B,
     SUBJECT_A,
     TEACHER_A,
     TEACHER_B,
@@ -371,6 +372,44 @@ def test_reuses_cached_modification_steps_when_only_payload_cache_cleared(
     steps = body["data"]["modification_steps"]
     assert len(steps) == 1
     assert steps[0]["type"] == "move"
+
+
+def test_cached_modification_steps_are_not_reused_after_a_session_edit(
+    auth_client: Client,
+    export_dbs,
+) -> None:
+    _seed_move(export_dbs)
+    # A second session, identical in both databases, so it starts with no step.
+    other_session = uid(101)
+    for db in (export_dbs.initial, export_dbs.general):
+        seed_session(
+            db,
+            session_id=other_session,
+            start_time=1400,
+            original_block_id=uid(201),
+            rooms=(ROOM_B,),
+            teachers=(TEACHER_B,),
+            class_subjects=((CLASS_B, SUBJECT_A),),
+        )
+
+    first = _post(auth_client, export_dbs.project_id, {})
+    assert len(first.json()["data"]["modification_steps"]) == 1
+
+    # Editing the second session through the API marks the export as dirty, so
+    # the step cache filled by the first call must not be served again.
+    patched = auth_client.patch(
+        f"/api/projects/{export_dbs.project_id}/sessions/{other_session}",
+        data=json.dumps({"start_time": 1600}),
+        content_type="application/json",
+    )
+    assert patched.status_code == 200
+
+    response = _post(auth_client, export_dbs.project_id, {})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["message"] == "Project export computed successfully"
+    assert len(body["data"]["modification_steps"]) == 2
 
 
 def test_cache_returns_requested_format(auth_client: Client, export_dbs) -> None:

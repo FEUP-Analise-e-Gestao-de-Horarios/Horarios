@@ -134,7 +134,7 @@ class ProjectExportView(View):
             class_dao = ClassDAO(session)
             cached_modification_steps = (
                 []
-                if recalculate_export_graph
+                if recalculate_export_graph or export_is_dirty
                 else modified_session_dao.get_cached_modification_steps()
             )
 
