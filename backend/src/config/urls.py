@@ -58,6 +58,7 @@ urlpatterns = [
         spa_view,
         name="class-detail",
     ),
+    path("projects/<int:project_id>/export", spa_view, name="export"),
     path(
         "projects/<int:project_id>/parallel-sessions",
         spa_view,
