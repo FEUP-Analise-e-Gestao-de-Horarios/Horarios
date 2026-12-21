@@ -20,6 +20,7 @@ For repository layout see [Structure](structure.md); for domain terminology see
 | Web framework        | Django 6                                                       |
 | ASGI server          | Daphne                                                         |
 | Static file serving  | WhiteNoise (serves the built React app in production)          |
+| Response compression | Django `GZipMiddleware` (API and page responses)               |
 | Meta-database ORM    | Django ORM (SQLite)                                            |
 | Project-database ORM | SQLAlchemy 2 (one SQLite file per project)                     |
 | Validation           | Pydantic 2 (request bodies and response payloads)             |
