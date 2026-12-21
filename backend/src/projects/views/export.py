@@ -1,103 +1,61 @@
-import json
-from time import time
-from uuid import UUID
+from collections.abc import Iterable
 
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.views import View
-from pydantic import BaseModel
 
-from src.core.errors import NotAuthenticatedResponse, ProjectNotFoundResponse
+from src.core.decorators import require_auth, require_project
 from src.core.schemas import SuccessResponse
+from src.core.validation import validate_query_params, validate_request_body
 from src.exporter.compact_payload import compact_export_payload, format_export_payload
 from src.exporter.export_graph import ExportGraph
-from src.exporter.schemas import PayloadFormat, ProjectExportPayload
-from src.projects.models import Project
-from src.projects.projects_db.dao.class_dao import ClassDAO
-from src.projects.projects_db.dao.export_checklist_dao import ExportChecklistDAO
-from src.projects.projects_db.dao.room_dao import RoomDAO
-from src.projects.projects_db.dao.session_dao import SessionDAO
-from src.projects.projects_db.dao.teacher_dao import TeacherDAO
+from src.exporter.schemas import ProjectExportPayload
+from src.projects.projects_db.dao import (
+    ClassDAO,
+    ExportChecklistDAO,
+    RoomDAO,
+    SessionDAO,
+    TeacherDAO,
+)
 from src.projects.projects_db.paths import general_db, initial_db
-from src.projects.projects_db.registry import get_session, init_engine
+from src.projects.projects_db.registry import get_session as get_project_session
+from src.projects.views.schemas.export import (
+    ExportChecklistResponse,
+    ExportRequest,
+    ExportSessionContextQueryParams,
+    ExportSessionContextResource,
+    ExportSessionContextResponse,
+    SetExportChecklistItemRequest,
+)
 from src.projects.views.schemas.shared import RedBlockBase
 from src.projects.views.schemas.week_blocks import WeekBlock
-
-
-class ExportSessionContextResource(BaseModel):
-    id: UUID
-    kind: str
-    title: str
-    subtitle: str
-    blocks: list[WeekBlock]
-    red_blocks: list[RedBlockBase]
-
-
-class ExportSessionContextPayload(BaseModel):
-    classes: list[ExportSessionContextResource]
-    rooms: list[ExportSessionContextResource]
-    teachers: list[ExportSessionContextResource]
-
-
-class ProjectExportChecklistPayload(BaseModel):
-    item_key: str
-    checked: bool
-
-
-class ProjectExportChecklistResponse(BaseModel):
-    checked_item_keys: list[str]
 
 
 class ProjectExportView(View):
     """API endpoint: compute the diff and conflicts between a project's
     initial and current databases."""
 
+    @require_auth
+    @require_project
     def post(self, request: HttpRequest, project_id: int) -> HttpResponse:
-        # -- Check user auth ---------------------------------------------------
-        if not request.user.is_authenticated:
-            return NotAuthenticatedResponse()
+        # Every field has a default, so a request without a body is valid.
+        validated, err = validate_request_body(ExportRequest, request.body or b"{}")
+        if err is not None:
+            return err
+        assert validated is not None
 
-        # -- Fetch project -----------------------------------------------------
-        try:
-            Project.objects.get(pk=project_id)
-        except Project.DoesNotExist:
-            return ProjectNotFoundResponse()
+        with get_project_session(general_db(project_id)) as db_session:
+            session_dao = SessionDAO(db_session)
 
-        try:
-            payload = json.loads(request.body or b"{}")
-        except json.JSONDecodeError:
-            payload = {}
-        if not isinstance(payload, dict):
-            payload = {}
-        request_payload_format = payload.get("payload_format")
-        payload_format: PayloadFormat = (
-            request_payload_format
-            if request_payload_format in {"compact", "expanded"}
-            else "compact"
-        )
-
-        # -- Compute differences and conflicts ---------------------------------
-        init_engine(general_db(project_id))
-        init_engine(initial_db(project_id))
-
-        with get_session(general_db(project_id)) as session:
-            session_dao = SessionDAO(session)
-            rooms_dao = RoomDAO(session)
-            teachers_dao = TeacherDAO(session)
-            class_dao = ClassDAO(session)
-
-            start_time = time()
             alias = session_dao.attach_db(initial_db(project_id))
             added_removed_sessions = session_dao.get_added_removed_records(alias)
-            rooms_conflicts = rooms_dao.get_conflicting_slots()
-            teacher_conflicts = teachers_dao.get_conflicting_slots()
-            classes_conflicts = class_dao.get_conflicting_slots()
+            rooms_conflicts = RoomDAO(db_session).get_conflicting_slots()
+            teacher_conflicts = TeacherDAO(db_session).get_conflicting_slots()
+            classes_conflicts = ClassDAO(db_session).get_conflicting_slots()
 
             modifications = session_dao.get_changes_only(alias)
-            export_graph = ExportGraph(modifications, project_id)
-            modification_steps = export_graph.build_modification_steps()
+            modification_steps = ExportGraph(modifications, project_id).build_modification_steps()
 
             session_dao.detach_db(alias)
-            end_time = time()
 
             data = ProjectExportPayload.model_validate(
                 {
@@ -106,17 +64,17 @@ class ProjectExportView(View):
                     "teacher_conflicts": teacher_conflicts,
                     "classes_conflicts": classes_conflicts,
                     "modification_steps": modification_steps,
-                    "checked_item_keys": ExportChecklistDAO(session).get_checked_item_keys(),
+                    "checked_item_keys": ExportChecklistDAO(db_session).get_checked_item_keys(),
                 },
             )
-            compact_data = compact_export_payload(data)
-
-            print(f"time elapsed: {'%.2f' % (end_time - start_time)}")
 
             return JsonResponse(
                 SuccessResponse(
                     message="Project export computed successfully",
-                    data=format_export_payload(compact_data, payload_format),
+                    data=format_export_payload(
+                        compact_export_payload(data),
+                        validated.payload_format,
+                    ),
                 ).model_dump(),
             )
 
@@ -124,147 +82,111 @@ class ProjectExportView(View):
 class ProjectExportChecklistView(View):
     """API endpoint: persist checked exporter work items."""
 
+    @require_auth
+    @require_project
     def patch(self, request: HttpRequest, project_id: int) -> HttpResponse:
-        if not request.user.is_authenticated:
-            return NotAuthenticatedResponse()
+        validated, err = validate_request_body(SetExportChecklistItemRequest, request.body)
+        if err is not None:
+            return err
+        assert validated is not None
 
-        try:
-            Project.objects.get(pk=project_id)
-        except Project.DoesNotExist:
-            return ProjectNotFoundResponse()
-
-        try:
-            raw_payload = json.loads(request.body or b"{}")
-            payload = ProjectExportChecklistPayload.model_validate(raw_payload)
-        except json.JSONDecodeError, ValueError:
-            return JsonResponse({"message": "Invalid checklist payload."}, status=400)
-
-        init_engine(general_db(project_id))
-        with get_session(general_db(project_id)) as session:
-            checked_item_keys = ExportChecklistDAO(session).set_checked(
-                payload.item_key,
-                payload.checked,
+        with get_project_session(general_db(project_id)) as db_session:
+            checked_item_keys = ExportChecklistDAO(db_session).set_checked(
+                validated.item_key,
+                validated.checked,
             )
-            session.commit()
+            db_session.commit()
 
-        return JsonResponse(
-            SuccessResponse(
-                message="Export checklist updated successfully",
-                data=ProjectExportChecklistResponse(checked_item_keys=checked_item_keys),
-            ).model_dump(mode="json"),
-        )
+            return JsonResponse(
+                SuccessResponse(
+                    message="Export checklist updated successfully",
+                    data=ExportChecklistResponse(checked_item_keys=checked_item_keys),
+                ).model_dump(),
+            )
 
+    @require_auth
+    @require_project
     def delete(self, request: HttpRequest, project_id: int) -> HttpResponse:
-        if not request.user.is_authenticated:
-            return NotAuthenticatedResponse()
+        with get_project_session(general_db(project_id)) as db_session:
+            checked_item_keys = ExportChecklistDAO(db_session).clear_checked_items()
+            db_session.commit()
 
-        try:
-            Project.objects.get(pk=project_id)
-        except Project.DoesNotExist:
-            return ProjectNotFoundResponse()
-
-        init_engine(general_db(project_id))
-        with get_session(general_db(project_id)) as session:
-            checked_item_keys = ExportChecklistDAO(session).clear_checked_items()
-            session.commit()
-
-        return JsonResponse(
-            SuccessResponse(
-                message="Export checklist cleared successfully",
-                data=ProjectExportChecklistResponse(checked_item_keys=checked_item_keys),
-            ).model_dump(mode="json"),
-        )
+            return JsonResponse(
+                SuccessResponse(
+                    message="Export checklist cleared successfully",
+                    data=ExportChecklistResponse(checked_item_keys=checked_item_keys),
+                ).model_dump(),
+            )
 
 
 class ProjectExportSessionContextView(View):
     """API endpoint: fetch dashboard context for an added or removed export session."""
 
+    @require_auth
+    @require_project
     def get(self, request: HttpRequest, project_id: int) -> HttpResponse:
-        if not request.user.is_authenticated:
-            return NotAuthenticatedResponse()
+        params, err = validate_query_params(ExportSessionContextQueryParams, request.GET)
+        if err is not None:
+            return err
+        assert params is not None
 
-        try:
-            Project.objects.get(pk=project_id)
-        except Project.DoesNotExist:
-            return ProjectNotFoundResponse()
+        # A removed session no longer exists in the current timetable.
+        db_path = initial_db(project_id) if params.change == "removed" else general_db(project_id)
 
-        db_path = (
-            initial_db(project_id)
-            if request.GET.get("exportSessionChange") == "removed"
-            else general_db(project_id)
-        )
-
-        with get_session(db_path) as session:
-            session_dao = SessionDAO(session)
+        with get_project_session(db_path) as db_session:
+            session_dao = SessionDAO(db_session)
             includes = list(SessionDAO.Include)
 
-            class_resources: list[ExportSessionContextResource] = []
-            class_dao = ClassDAO(session)
-            for class_id in self.parse_uuid_list(request.GET.get("exportSessionClassIds")):
+            classes: list[ExportSessionContextResource] = []
+            class_dao = ClassDAO(db_session)
+            for class_id in params.class_ids:
                 class_ = class_dao.get(class_id)
                 if class_ is None:
                     continue
-                class_resources.append(
+                year = class_.year
+                classes.append(
                     ExportSessionContextResource(
                         id=class_.id,
                         kind="class",
                         title=class_.code,
-                        subtitle=" · ".join(
-                            filter(
-                                None,
-                                [
-                                    class_.year.degree.name if class_.year else "",
-                                    f"{class_.year.number}º ano" if class_.year else "",
-                                ],
-                            ),
+                        subtitle=_join_parts(
+                            [year.degree.name, f"{year.number}º ano"] if year else [],
                         ),
                         blocks=WeekBlock.from_sessions(
                             session_dao.get_by_class(class_id, includes=includes),
                         ),
-                        red_blocks=[
-                            RedBlockBase.model_validate(red_block)
-                            for red_block in class_.red_blocks
-                        ],
+                        red_blocks=_red_blocks(class_.red_blocks),
                     ),
                 )
 
-            room_resources: list[ExportSessionContextResource] = []
-            room_dao = RoomDAO(session)
-            for room_id in self.parse_uuid_list(request.GET.get("exportSessionRoomIds")):
+            rooms: list[ExportSessionContextResource] = []
+            room_dao = RoomDAO(db_session)
+            for room_id in params.room_ids:
                 room = room_dao.get(room_id)
                 if room is None:
                     continue
-                room_resources.append(
+                rooms.append(
                     ExportSessionContextResource(
                         id=room.id,
                         kind="room",
                         title=room.name,
-                        subtitle=" · ".join(
-                            filter(
-                                None,
-                                [
-                                    room.type or "",
-                                    room.size or "",
-                                    f"{room.seats} lugares" if room.seats else "",
-                                ],
-                            ),
+                        subtitle=_join_parts(
+                            [room.type, room.size, f"{room.seats} lugares" if room.seats else None],
                         ),
                         blocks=WeekBlock.from_sessions(
                             session_dao.get_by_room(room_id, includes=includes),
                         ),
-                        red_blocks=[
-                            RedBlockBase.model_validate(red_block) for red_block in room.red_blocks
-                        ],
+                        red_blocks=_red_blocks(room.red_blocks),
                     ),
                 )
 
-            teacher_resources: list[ExportSessionContextResource] = []
-            teacher_dao = TeacherDAO(session)
-            for teacher_id in self.parse_uuid_list(request.GET.get("exportSessionTeacherIds")):
+            teachers: list[ExportSessionContextResource] = []
+            teacher_dao = TeacherDAO(db_session)
+            for teacher_id in params.teacher_ids:
                 teacher = teacher_dao.get(teacher_id)
                 if teacher is None:
                     continue
-                teacher_resources.append(
+                teachers.append(
                     ExportSessionContextResource(
                         id=teacher.id,
                         kind="teacher",
@@ -273,33 +195,25 @@ class ProjectExportSessionContextView(View):
                         blocks=WeekBlock.from_sessions(
                             session_dao.get_by_teacher(teacher_id, includes=includes),
                         ),
-                        red_blocks=[
-                            RedBlockBase.model_validate(red_block)
-                            for red_block in teacher.red_blocks
-                        ],
+                        red_blocks=_red_blocks(teacher.red_blocks),
                     ),
                 )
 
-        return JsonResponse(
-            SuccessResponse(
-                message="Export session context retrieved successfully",
-                data=ExportSessionContextPayload(
-                    classes=class_resources,
-                    rooms=room_resources,
-                    teachers=teacher_resources,
-                ),
-            ).model_dump(mode="json"),
-        )
+            return JsonResponse(
+                SuccessResponse(
+                    message="Export session context retrieved successfully",
+                    data=ExportSessionContextResponse(
+                        classes=classes,
+                        rooms=rooms,
+                        teachers=teachers,
+                    ),
+                ).model_dump(),
+            )
 
-    @staticmethod
-    def parse_uuid_list(value: str | None) -> list[UUID]:
-        parsed: list[UUID] = []
-        for item in (value or "").split(","):
-            item = item.strip()
-            if not item:
-                continue
-            try:
-                parsed.append(UUID(item))
-            except ValueError:
-                continue
-        return parsed
+
+def _join_parts(parts: Iterable[str | None]) -> str:
+    return " · ".join(part for part in parts if part)
+
+
+def _red_blocks(rows: Iterable[object]) -> list[RedBlockBase]:
+    return [RedBlockBase.model_validate(row) for row in rows]

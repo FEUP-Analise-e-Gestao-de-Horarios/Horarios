@@ -37,7 +37,7 @@ Its responsibilities are:
 
 - verify that the user is authenticated;
 - verify that the project exists;
-- parse the JSON request body;
+- validate the JSON request body, answering `400` when it is malformed;
 - read `payload_format` and return either compact or expanded output, defaulting to compact.
 
 The frontend currently sends:
@@ -54,7 +54,7 @@ The export is computed from the two databases on every request and nothing is ca
 
 ### 1. Project database setup
 
-The exporter initializes the SQLAlchemy engine for the project's `general_database.db` and opens a session on that database. Inside that session it also attaches `initial_database.db` under a SQLite alias so both copies of the timetable can be queried from the same connection.
+The exporter opens a session on the project's `general_database.db`. Inside that session it also attaches `initial_database.db` under a SQLite alias so both copies of the timetable can be queried from the same connection.
 
 This attached-database strategy is what allows the exporter to compare the same tables across the baseline and edited states using direct SQLite `EXCEPT` queries and per-record diffs.
 

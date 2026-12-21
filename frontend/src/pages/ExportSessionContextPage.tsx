@@ -369,11 +369,21 @@ export default function ExportSessionContextPage() {
   const [selectedPanel, setSelectedPanel] = useState<ContextPanelData | null>(null);
   const [selectedSession, setSelectedSession] = useState<SessionResponse | null>(null);
 
+  // A removed session only exists in the baseline timetable; anything else is
+  // read from the current one.
+  const contextParams = new URLSearchParams({
+    change: highlightedEventTone === "removed" ? "removed" : "added",
+  });
+  for (const id of contextIds.classIds) contextParams.append("class_ids", id);
+  for (const id of contextIds.roomIds) contextParams.append("room_ids", id);
+  for (const id of contextIds.teacherIds) contextParams.append("teacher_ids", id);
+  const contextQueryString = contextParams.toString();
+
   const contextQuery = useQuery({
-    queryKey: ["projects", pid, "export-session-context", searchParams.toString()],
+    queryKey: ["projects", pid, "export-session-context", contextQueryString],
     queryFn: () =>
       api.getData<ExportSessionContextPayload>(
-        `/api/projects/${pid}/export/session-context?${searchParams.toString()}`,
+        `/api/projects/${pid}/export/session-context?${contextQueryString}`,
       ),
     enabled:
       !!pid &&

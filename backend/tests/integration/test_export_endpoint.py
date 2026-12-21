@@ -29,8 +29,9 @@ def _export_url(project_id: int) -> str:
 
 
 def _post(client: Client, project_id: int, body: dict | str | None = None):
+    """POST a JSON body; ``None`` sends a request with no body at all."""
     if body is None:
-        return client.post(_export_url(project_id))
+        body = ""
     data = body if isinstance(body, str) else json.dumps(body)
     return client.post(_export_url(project_id), data=data, content_type="application/json")
 
@@ -138,7 +139,7 @@ def test_move_expanded_payload(auth_client: Client, export_dbs) -> None:
 
 
 @mark.parametrize("payload_format", ["weird", "COMPACT", "", None, 123])
-def test_invalid_payload_format_defaults_to_compact(
+def test_invalid_payload_format_returns_400(
     auth_client: Client,
     export_dbs,
     payload_format: object,
@@ -147,39 +148,34 @@ def test_invalid_payload_format_defaults_to_compact(
 
     response = _post(auth_client, export_dbs.project_id, {"payload_format": payload_format})
 
-    assert response.status_code == 200
-    assert response.json()["data"]["format"] == "compact_export_v1"
+    assert response.status_code == 400
+    assert response.json()["error"] == "generic.invalid_body"
 
 
-def test_malformed_json_body_is_tolerated(auth_client: Client, export_dbs) -> None:
+@mark.parametrize("body", ["this is not json", "[1, 2, 3]"])
+def test_body_that_is_not_a_json_object_returns_400(
+    auth_client: Client,
+    export_dbs,
+    body: str,
+) -> None:
     _seed_move(export_dbs)
 
-    response = _post(auth_client, export_dbs.project_id, "this is not json")
+    response = _post(auth_client, export_dbs.project_id, body)
 
-    assert response.status_code == 200
-    # Defaults kick in (compact), and the move is still computed.
-    data = response.json()["data"]
-    assert data["format"] == "compact_export_v1"
-    assert len(data["modification_steps"]) == 1
+    assert response.status_code == 400
+    assert response.json()["error"] == "generic.invalid_body"
 
 
-def test_missing_body_is_tolerated(auth_client: Client, export_dbs) -> None:
+def test_request_without_a_body_uses_defaults(auth_client: Client, export_dbs) -> None:
     _seed_move(export_dbs)
 
     response = _post(auth_client, export_dbs.project_id, None)
 
     assert response.status_code == 200
-    assert response.json()["data"]["format"] == "compact_export_v1"
-
-
-def test_non_object_json_body_is_tolerated(auth_client: Client, export_dbs) -> None:
-    _seed_move(export_dbs)
-
-    # A JSON array is valid JSON but not an object: it is ignored, defaults apply.
-    response = _post(auth_client, export_dbs.project_id, "[1, 2, 3]")
-
-    assert response.status_code == 200
-    assert response.json()["data"]["format"] == "compact_export_v1"
+    # Every field is optional: the compact format is used and the move is computed.
+    data = response.json()["data"]
+    assert data["format"] == "compact_export_v1"
+    assert len(data["modification_steps"]) == 1
 
 
 # ---------------------------------------------------------------------------

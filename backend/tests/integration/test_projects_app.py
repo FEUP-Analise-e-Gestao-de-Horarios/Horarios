@@ -142,6 +142,7 @@ class SessionDeletionEndpointTests(TestCase):
     def test_export_endpoint_reflects_session_data_changes(self) -> None:
         response = self.client.post(
             f"/api/projects/{self.project.pk}/export/",
+            content_type="application/json",
         )
         self.assertEqual(response.status_code, HTTPStatus.OK)
         self.assertEqual(
@@ -158,6 +159,7 @@ class SessionDeletionEndpointTests(TestCase):
 
         refreshed_response = self.client.post(
             f"/api/projects/{self.project.pk}/export/",
+            content_type="application/json",
         )
 
         self.assertEqual(refreshed_response.status_code, HTTPStatus.OK)
@@ -244,6 +246,7 @@ class SessionDeletionEndpointTests(TestCase):
         ):
             response = self.client.post(
                 f"/api/projects/{self.project.pk}/export/",
+                content_type="application/json",
             )
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
@@ -270,7 +273,10 @@ class SessionDeletionEndpointTests(TestCase):
         )
 
     def test_export_endpoint_reflects_a_deleted_session(self) -> None:
-        response = self.client.post(f"/api/projects/{self.project.pk}/export/")
+        response = self.client.post(
+            f"/api/projects/{self.project.pk}/export/",
+            content_type="application/json",
+        )
         self.assertEqual(response.status_code, HTTPStatus.OK)
         self.assertEqual(len(response.json()["data"]["added_removed_sessions"]["added"]), 1)
 
@@ -279,7 +285,10 @@ class SessionDeletionEndpointTests(TestCase):
         )
         self.assertEqual(delete_response.status_code, HTTPStatus.OK)
 
-        refreshed_response = self.client.post(f"/api/projects/{self.project.pk}/export/")
+        refreshed_response = self.client.post(
+            f"/api/projects/{self.project.pk}/export/",
+            content_type="application/json",
+        )
         self.assertEqual(refreshed_response.status_code, HTTPStatus.OK)
         self.assertEqual(
             refreshed_response.json()["data"]["added_removed_sessions"]["added"],
