@@ -177,6 +177,5 @@ CREATE TABLE parallel_confirmed_candidates (
 
 -- Exporter work items the user has ticked off.
 CREATE TABLE export_checklist_items (
-    item_key    TEXT PRIMARY KEY,
-    updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    item_key  TEXT PRIMARY KEY
 );
