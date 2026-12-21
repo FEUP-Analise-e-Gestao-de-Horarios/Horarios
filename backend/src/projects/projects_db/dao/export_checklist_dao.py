@@ -1,21 +1,24 @@
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from src.projects.projects_db.dao.base_dao import BaseDAO
 from src.projects.projects_db.models.export_checklist_item import ExportChecklistItem
 
 
-class ExportChecklistDAO(BaseDAO[ExportChecklistItem]):
-    """Data access for checked exporter work items."""
+class ExportChecklistDAO:
+    """Data access object for the exporter work items the user has ticked off.
 
-    def __init__(self, session: Session, flush_on_create: bool = True) -> None:
-        super().__init__(ExportChecklistItem, session, flush_on_create=flush_on_create)
-        self.ensure_table()
+    Each row is a single ``item_key``, and a key being stored means that item
+    is ticked. The keys are built by the frontend and are opaque here.
 
-    def ensure_table(self) -> None:
-        ExportChecklistItem.__table__.create(bind=self.session.get_bind(), checkfirst=True)
+    Not a ``BaseDAO`` subclass: the table is a single-column set of keys, so none
+    of the inherited single-UUID-PK helpers fit.
+    """
+
+    def __init__(self, session: Session) -> None:
+        self.session = session
 
     def get_checked_item_keys(self) -> list[str]:
+        """Return every ticked ``item_key``, sorted."""
         return list(
             self.session.scalars(
                 select(ExportChecklistItem.item_key).order_by(ExportChecklistItem.item_key),
@@ -23,16 +26,22 @@ class ExportChecklistDAO(BaseDAO[ExportChecklistItem]):
         )
 
     def set_checked(self, item_key: str, checked: bool) -> list[str]:
+        """Tick or untick one item. Ticking an item that is already ticked changes nothing.
+
+        Returns every ticked ``item_key`` after the change, sorted.
+        """
         if checked:
             self.session.merge(ExportChecklistItem(item_key=item_key))
         else:
             self.session.execute(
                 delete(ExportChecklistItem).where(ExportChecklistItem.item_key == item_key),
             )
-        self.session.flush()
         return self.get_checked_item_keys()
 
     def clear_checked_items(self) -> list[str]:
+        """Untick every item.
+
+        Returns the ticked keys after the change, which is always an empty list.
+        """
         self.session.execute(delete(ExportChecklistItem))
-        self.session.flush()
         return []
