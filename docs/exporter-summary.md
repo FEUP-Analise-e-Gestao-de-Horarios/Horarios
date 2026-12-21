@@ -13,7 +13,7 @@ In this project, the exporter is not yet a direct integration with an external s
 
 The end-to-end flow is:
 
-1. the frontend calls `POST /api/projects/<project_id>/export`;
+1. the frontend calls `POST /api/projects/<project_id>/export/`;
 2. the backend compares `general_database.db` against `initial_database.db`;
 3. the backend computes added/removed sessions, resource conflicts, and ordered modification steps;
 4. the backend compacts the payload;
@@ -293,7 +293,7 @@ The page uses:
 `useProjectExport()` is defined in `frontend/src/api/hooks/useDashboard.ts`. It always requests the compact payload:
 
 ```ts
-api.post(`/api/projects/${projectId}/export`, {
+api.post(`/api/projects/${projectId}/export/`, {
   payload_format: "compact",
 });
 ```

@@ -18,7 +18,7 @@ export function useProjectExport(
     queryKey: queryKeys.projects.export(projectId),
     queryFn: async (): Promise<ProjectExportPayload> => {
       const response = await api.post<ApiResponse<ProjectExportApiPayload>>(
-        `/api/projects/${projectId}/export`,
+        `/api/projects/${projectId}/export/`,
         { payload_format: "compact" },
       );
       return compactExportToProjectExportPayload(response.data);

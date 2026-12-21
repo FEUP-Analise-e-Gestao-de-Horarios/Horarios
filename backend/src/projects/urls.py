@@ -79,11 +79,14 @@ parallel_block_patterns = [
     path("confirmations/", include(parallel_confirmation_patterns)),
 ]
 
+export_patterns = [
+    path("", ProjectExportView.as_view()),
+    path("checklist", ProjectExportChecklistView.as_view()),
+    path("session-context", ProjectExportSessionContextView.as_view()),
+]
+
 project_patterns = [
     path("stats", ProjectStatsView.as_view()),
-    path("export/session-context", ProjectExportSessionContextView.as_view()),
-    path("export/checklist", ProjectExportChecklistView.as_view()),
-    path("export", ProjectExportView.as_view()),
     path("rooms/", include(room_patterns)),
     path("teachers/", include(teacher_patterns)),
     path("degrees/", include(degree_patterns)),
@@ -92,6 +95,7 @@ project_patterns = [
     path("classes/", include(class_patterns)),
     path("sessions/", include(session_patterns)),
     path("parallel-blocks/", include(parallel_block_patterns)),
+    path("export/", include(export_patterns)),
 ]
 
 urlpatterns = [

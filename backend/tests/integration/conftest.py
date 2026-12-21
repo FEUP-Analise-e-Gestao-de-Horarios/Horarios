@@ -5,7 +5,7 @@ The exporter needs *two* per-project SQLAlchemy databases (``initial`` and
 ``project_db`` fixture only provisions ``general``. ``export_dbs`` mirrors
 ``project_db`` but builds both files and hands back a live session for each,
 so a test can seed a baseline and an edited timetable and then drive either the
-``ExportGraph`` directly or the ``/export`` endpoint.
+``ExportGraph`` directly or the ``/export/`` endpoint.
 """
 
 from collections.abc import Iterator

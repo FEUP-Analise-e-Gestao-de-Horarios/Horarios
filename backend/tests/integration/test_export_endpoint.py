@@ -1,4 +1,4 @@
-"""Integration tests for ``POST /api/projects/<pk>/export`` (``ProjectExportView``).
+"""Integration tests for ``POST /api/projects/<pk>/export/`` (``ProjectExportView``).
 
 Drives the whole exporter pipeline through the Django test client against two
 seeded per-project SQLite files: auth/project guards, the diff → conflicts →
@@ -25,7 +25,7 @@ from tests.integration._export_seed import (
 
 
 def _export_url(project_id: int) -> str:
-    return f"/api/projects/{project_id}/export"
+    return f"/api/projects/{project_id}/export/"
 
 
 def _post(client: Client, project_id: int, body: dict | str | None = None):

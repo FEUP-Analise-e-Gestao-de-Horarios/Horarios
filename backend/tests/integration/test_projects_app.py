@@ -141,7 +141,7 @@ class SessionDeletionEndpointTests(TestCase):
 
     def test_export_endpoint_reflects_session_data_changes(self) -> None:
         response = self.client.post(
-            f"/api/projects/{self.project.pk}/export",
+            f"/api/projects/{self.project.pk}/export/",
         )
         self.assertEqual(response.status_code, HTTPStatus.OK)
         self.assertEqual(
@@ -157,7 +157,7 @@ class SessionDeletionEndpointTests(TestCase):
             db_session.commit()
 
         refreshed_response = self.client.post(
-            f"/api/projects/{self.project.pk}/export",
+            f"/api/projects/{self.project.pk}/export/",
         )
 
         self.assertEqual(refreshed_response.status_code, HTTPStatus.OK)
@@ -172,12 +172,12 @@ class SessionDeletionEndpointTests(TestCase):
 
     def test_export_endpoint_supports_compact_payload_format(self) -> None:
         expanded_response = self.client.post(
-            f"/api/projects/{self.project.pk}/export",
+            f"/api/projects/{self.project.pk}/export/",
             data=json.dumps({"payload_format": "expanded"}),
             content_type="application/json",
         )
         compact_response = self.client.post(
-            f"/api/projects/{self.project.pk}/export",
+            f"/api/projects/{self.project.pk}/export/",
             data=json.dumps({"payload_format": "compact"}),
             content_type="application/json",
         )
@@ -218,7 +218,7 @@ class SessionDeletionEndpointTests(TestCase):
             db_session.commit()
 
         response = self.client.post(
-            f"/api/projects/{self.project.pk}/export",
+            f"/api/projects/{self.project.pk}/export/",
             data=json.dumps({"payload_format": "expanded"}),
             content_type="application/json",
         )
@@ -243,7 +243,7 @@ class SessionDeletionEndpointTests(TestCase):
             side_effect=AssertionError("export generation should use scoped loaders"),
         ):
             response = self.client.post(
-                f"/api/projects/{self.project.pk}/export",
+                f"/api/projects/{self.project.pk}/export/",
             )
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
@@ -270,7 +270,7 @@ class SessionDeletionEndpointTests(TestCase):
         )
 
     def test_export_endpoint_reflects_a_deleted_session(self) -> None:
-        response = self.client.post(f"/api/projects/{self.project.pk}/export")
+        response = self.client.post(f"/api/projects/{self.project.pk}/export/")
         self.assertEqual(response.status_code, HTTPStatus.OK)
         self.assertEqual(len(response.json()["data"]["added_removed_sessions"]["added"]), 1)
 
@@ -279,7 +279,7 @@ class SessionDeletionEndpointTests(TestCase):
         )
         self.assertEqual(delete_response.status_code, HTTPStatus.OK)
 
-        refreshed_response = self.client.post(f"/api/projects/{self.project.pk}/export")
+        refreshed_response = self.client.post(f"/api/projects/{self.project.pk}/export/")
         self.assertEqual(refreshed_response.status_code, HTTPStatus.OK)
         self.assertEqual(
             refreshed_response.json()["data"]["added_removed_sessions"]["added"],
