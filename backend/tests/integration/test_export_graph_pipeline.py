@@ -34,11 +34,8 @@ def build_graph(project_id: int) -> tuple[dict, ExportGraph]:
     init_engine(general_db(project_id))
     with get_session(general_db(project_id)) as session:
         dao = SessionDAO(session)
-        alias = dao.attach_db(initial_db(project_id))
-        try:
+        with dao.attached_db(initial_db(project_id)) as alias:
             changes = dao.get_changes_only(alias)
-        finally:
-            dao.detach_db(alias)
 
     return changes, ExportGraph(changes, project_id)
 

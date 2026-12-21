@@ -6,6 +6,7 @@ modification-steps computation and the shape of the response.
 """
 
 import json
+from unittest.mock import patch
 
 from django.test import Client
 from pytest import mark
@@ -304,6 +305,25 @@ def test_export_reflects_a_session_edit_made_through_the_api(
 
     assert response.status_code == 200
     assert len(response.json()["data"]["modification_steps"]) == 2
+
+
+def test_failed_exports_do_not_break_later_ones(auth_client: Client, export_dbs) -> None:
+    _seed_move(export_dbs)
+    auth_client.raise_request_exception = False
+
+    # Fail while the baseline database is attached, more times than SQLite allows
+    # attached databases. A leaked attachment per failure would exhaust the limit.
+    with patch(
+        "src.projects.views.export.SessionDAO.get_changes_only",
+        side_effect=RuntimeError("boom"),
+    ):
+        statuses = [_post(auth_client, export_dbs.project_id).status_code for _ in range(12)]
+    assert statuses == [500] * 12
+
+    response = _post(auth_client, export_dbs.project_id)
+
+    assert response.status_code == 200
+    assert len(response.json()["data"]["modification_steps"]) == 1
 
 
 # ---------------------------------------------------------------------------

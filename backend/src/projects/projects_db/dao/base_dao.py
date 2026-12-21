@@ -1,7 +1,8 @@
 import random
 import re
 import string
-from collections.abc import Hashable, Iterable, Sequence
+from collections.abc import Generator, Hashable, Iterable, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, TypedDict
 from uuid import UUID
@@ -18,10 +19,9 @@ A ``DBAlias`` is the symbolic name used in SQLite statements such as
 ``ATTACH DATABASE ... AS <alias>``. Once attached, the alias qualifies tables
 in cross-database comparisons, for example ``other_alias.some_table``.
 
-Aliases created by :meth:`BaseDAO.attach_db` are random 8-character lowercase
+Aliases yielded by :meth:`BaseDAO.attached_db` are random 8-character lowercase
 ASCII identifiers and are safe to pass to
-:meth:`BaseDAO.get_added_removed_records`, :meth:`BaseDAO.get_changes_only`,
-and :meth:`BaseDAO.detach_db`.
+:meth:`BaseDAO.get_added_removed_records` and :meth:`BaseDAO.get_changes_only`.
 """
 
 
@@ -184,7 +184,7 @@ class BaseDAO[T: Base]:
         database attached to the current connection.
 
         Args:
-            other_db_alias: Alias previously returned by :meth:`attach_db`.
+            other_db_alias: Alias yielded by :meth:`attached_db`.
 
         Returns:
             A mapping with two lists of plain row dictionaries:
@@ -231,7 +231,7 @@ class BaseDAO[T: Base]:
         changes, SQLite will surface that as one removed row and one added row.
 
         Args:
-            other_db_alias: Alias previously returned by :meth:`attach_db`.
+            other_db_alias: Alias yielded by :meth:`attached_db`.
 
         Returns:
             A mapping keyed by primary-key value. Each value contains only the
@@ -317,36 +317,33 @@ class BaseDAO[T: Base]:
 
         return diffs
 
-    def attach_db(self, other_db_path: str | Path) -> DBAlias:
-        """Attach another SQLite database to the current connection.
+    @contextmanager
+    def attached_db(self, other_db_path: str | Path) -> Generator[DBAlias]:
+        """Attach another SQLite database for the duration of a ``with`` block.
+
+        The database is detached when the block exits, even if it raises, so a
+        failure cannot leave it attached to the pooled connection.
 
         Args:
             other_db_path: Filesystem path to the SQLite database file to
                 attach.
 
-        Returns:
-            The generated alias that SQLite assigned for qualifying tables from
-            the attached database in future calls.
+        Yields:
+            The generated alias that qualifies tables from the attached
+            database inside the block.
         """
         alias: DBAlias = "".join(random.choices(string.ascii_lowercase, k=8))
+        quoted_alias = self._quote_identifier(alias)
 
         conn = self.session.connection()
         conn.execute(
-            text(f"ATTACH DATABASE :db_path AS {self._quote_identifier(alias)}"),
+            text(f"ATTACH DATABASE :db_path AS {quoted_alias}"),
             {"db_path": str(other_db_path)},
         )
-
-        return alias
-
-    def detach_db(self, alias: DBAlias) -> None:
-        """Detach a previously attached SQLite database from the current connection.
-
-        Args:
-            alias: Alias previously returned by :meth:`attach_db`.
-        """
-        validated_alias = self._validate_db_alias(alias)
-        conn = self.session.connection()
-        conn.execute(text(f"DETACH DATABASE {self._quote_identifier(validated_alias)}"))
+        try:
+            yield alias
+        finally:
+            conn.execute(text(f"DETACH DATABASE {quoted_alias}"))
 
     def find_missing(self, ids: Iterable[UUID]) -> list[UUID]:
         """Return the subset of `ids` that don't match any row of this model.

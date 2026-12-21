@@ -38,16 +38,14 @@ class ProjectExportView(View):
         with get_project_session(general_db(project_id)) as db_session:
             session_dao = SessionDAO(db_session)
 
-            alias = session_dao.attach_db(initial_db(project_id))
-            added_removed_sessions = session_dao.get_added_removed_records(alias)
+            with session_dao.attached_db(initial_db(project_id)) as alias:
+                added_removed_sessions = session_dao.get_added_removed_records(alias)
+                modifications = session_dao.get_changes_only(alias)
+
             rooms_conflicts = RoomDAO(db_session).get_conflicting_slots()
             teacher_conflicts = TeacherDAO(db_session).get_conflicting_slots()
             classes_conflicts = ClassDAO(db_session).get_conflicting_slots()
-
-            modifications = session_dao.get_changes_only(alias)
             modification_steps = ExportGraph(modifications, project_id).build_modification_steps()
-
-            session_dao.detach_db(alias)
 
             data = ProjectExportPayload.model_validate(
                 {
