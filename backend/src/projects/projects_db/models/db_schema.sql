@@ -13,6 +13,9 @@ CREATE TABLE rooms (
     seats  TEXT
 );
 
+CREATE INDEX ix_rooms_type
+    ON rooms(type);
+
 CREATE TABLE room_red_blocks (
     id       UUID PRIMARY KEY,
     hour     INT NOT NULL,
@@ -77,6 +80,9 @@ CREATE TABLE subject_years (
     PRIMARY KEY (subject_id, year_id)
 );
 
+CREATE INDEX ix_subject_years_year_id
+    ON subject_years(year_id);
+
 
 -----------------------------------------------------------
 -- Classes
@@ -89,6 +95,9 @@ CREATE TABLE classes (
 
     year_id  UUID NOT NULL REFERENCES years(id)
 );
+
+CREATE INDEX ix_classes_year_id
+    ON classes(year_id);
 
 CREATE TABLE class_red_blocks (
     id        UUID PRIMARY KEY,
@@ -115,6 +124,15 @@ CREATE TABLE sessions (
     UNIQUE (week, original_block_id)
 );
 
+CREATE INDEX ix_sessions_week
+    ON sessions(week);
+CREATE INDEX ix_sessions_type
+    ON sessions(type);
+CREATE INDEX ix_sessions_week_original_block_id
+    ON sessions(week, original_block_id);
+CREATE INDEX ix_sessions_original_block_id_week
+    ON sessions(original_block_id, week);
+
 CREATE TABLE session_rooms (
     session_id  UUID NOT NULL REFERENCES sessions(id),
     room_id     UUID NOT NULL REFERENCES rooms(id),
@@ -122,6 +140,8 @@ CREATE TABLE session_rooms (
     PRIMARY KEY (session_id, room_id)
 );
 
+CREATE INDEX ix_session_rooms_room_id
+    ON session_rooms(room_id);
 CREATE INDEX ix_session_rooms_room_session
     ON session_rooms(room_id, session_id);
 
@@ -132,6 +152,8 @@ CREATE TABLE session_teachers (
     PRIMARY KEY (session_id, teacher_id)
 );
 
+CREATE INDEX ix_session_teachers_teacher_id
+    ON session_teachers(teacher_id);
 CREATE INDEX ix_session_teachers_teacher_session
     ON session_teachers(teacher_id, session_id);
 
@@ -144,6 +166,10 @@ CREATE TABLE sessions_classes_subject (
     UNIQUE (session_id, class_id)
 );
 
+CREATE INDEX ix_sessions_classes_subject_class_id
+    ON sessions_classes_subject(class_id);
+CREATE INDEX ix_sessions_classes_subject_subject_id
+    ON sessions_classes_subject(subject_id);
 CREATE INDEX ix_sessions_classes_subject_class_session
     ON sessions_classes_subject(class_id, session_id);
 
