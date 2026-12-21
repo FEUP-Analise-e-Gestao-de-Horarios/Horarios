@@ -1,7 +1,7 @@
 import random
 import re
 import string
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, TypedDict
@@ -96,43 +96,48 @@ class DatabaseDiffDAO:
     def get_added_removed_records(
         self,
         other_db_alias: DBAlias,
-        pk_list: list[str],
         table_name: str,
+        columns: Sequence[str] | None = None,
     ) -> AddedRemovedRecords:
         """Return rows that exist only in the current or only in an attached database.
 
         The comparison is performed against the same table in another SQLite
-        database attached to the current connection.
+        database attached to the current connection. Two rows are the same row
+        when every compared column is equal.
 
         Args:
             other_db_alias: Alias yielded by :meth:`attached_db`.
+            table_name: Table to compare. It must exist in both databases.
+            columns: Columns to compare and return. Omit to compare whole rows.
 
         Returns:
-            A mapping with two lists of plain row dictionaries:
-            ``added`` contains rows present in ``main`` but not in the attached
-            database, and ``removed`` contains rows present in the attached
-            database but not in ``main``.
+            A mapping with two lists of row dictionaries holding the compared
+            columns: ``added`` contains rows present in ``main`` but not in the
+            attached database, and ``removed`` contains rows present in the
+            attached database but not in ``main``.
         """
         other_alias = self.validate_db_alias(other_db_alias)
         current_table = self.qualified_table_name("main", table_name)
         other_table = self.qualified_table_name(other_alias, table_name)
+        selected = (
+            ", ".join(self.quote_identifier(column) for column in columns) if columns else "*"
+        )
 
         conn = self.session.connection()
 
         added_query = text(
             f"""
-        SELECT {",".join(pk_list)} FROM {current_table}
-        EXCEPT
-        SELECT {",".join(pk_list)} FROM {other_table}
-        """,
+            SELECT {selected} FROM {current_table}
+            EXCEPT
+            SELECT {selected} FROM {other_table}
+            """,
         )
-
         removed_query = text(
             f"""
-            SELECT {",".join(pk_list)} FROM {other_table}
+            SELECT {selected} FROM {other_table}
             EXCEPT
-            SELECT {",".join(pk_list)} FROM {current_table}
-        """,
+            SELECT {selected} FROM {current_table}
+            """,
         )
 
         added = [dict(row) for row in conn.execute(added_query).mappings().all()]

@@ -605,7 +605,6 @@ class SessionDAO(BaseDAO[Session]):
 
         room_changes = self._diff.get_added_removed_records(
             other_db_alias,
-            ["*"],
             "session_rooms",
         )
         room_ids = {row["room_id"] for rows in room_changes.values() for row in rows}
@@ -630,7 +629,6 @@ class SessionDAO(BaseDAO[Session]):
 
         teacher_changes = self._diff.get_added_removed_records(
             other_db_alias,
-            ["*"],
             "session_teachers",
         )
         teacher_ids = {row["teacher_id"] for rows in teacher_changes.values() for row in rows}
@@ -654,7 +652,6 @@ class SessionDAO(BaseDAO[Session]):
 
         class_subject_changes = self._diff.get_added_removed_records(
             other_db_alias,
-            ["*"],
             SessionClassSubject.__tablename__,
         )
         class_ids = {row["class_id"] for rows in class_subject_changes.values() for row in rows}
@@ -721,8 +718,8 @@ class SessionDAO(BaseDAO[Session]):
     def get_added_removed_records(self, other_db_alias: DBAlias) -> AddedRemovedRecords:
         records = self._diff.get_added_removed_records(
             other_db_alias,
-            ["id"],
             self.model.__tablename__,
+            columns=["id"],
         )
         other_alias = self._diff.validate_db_alias(other_db_alias)
 

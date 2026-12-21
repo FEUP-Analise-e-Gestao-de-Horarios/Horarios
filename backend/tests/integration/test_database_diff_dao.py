@@ -1,9 +1,10 @@
-"""Integration tests for ``DatabaseDiffDAO.attached_db``.
+"""Integration tests for ``DatabaseDiffDAO``.
 
 The exporter reads the baseline (initial) database by attaching it to the
-connection of the current (general) one. SQLite allows only a handful of
-attached databases per connection and connections are pooled, so the
-attachment must be released when the block ends, whether or not it failed.
+connection of the current (general) one, then compares tables across the two.
+SQLite allows only a handful of attached databases per connection and
+connections are pooled, so the attachment must be released when the block
+ends, whether or not it failed.
 """
 
 import pytest
@@ -12,7 +13,13 @@ from sqlalchemy.orm import Session
 
 from src.projects.projects_db.dao import DatabaseDiffDAO
 from src.projects.projects_db.paths import initial_db
-from tests.integration._export_seed import seed_reference_data, seed_session, uid
+from tests.integration._export_seed import (
+    ROOM_A,
+    ROOM_B,
+    seed_reference_data,
+    seed_session,
+    uid,
+)
 
 
 def _attached(session: Session) -> list[str]:
@@ -58,3 +65,80 @@ def test_database_is_detached_when_the_block_raises(export_dbs) -> None:
             raise RuntimeError("boom")
 
     assert _attached(export_dbs.general) == before
+
+
+# ---------------------------------------------------------------------------
+# -- get_added_removed_records
+# ---------------------------------------------------------------------------
+
+
+def _seed_baseline_and_edits(export_dbs) -> None:
+    """Seed a moved session, plus one session only in each database.
+
+    Session 100 exists in both databases with a different start time. Session
+    102 (room A) exists only in the initial database and session 103 (room B)
+    only in the general one.
+    """
+    for db, start_time in ((export_dbs.initial, 830), (export_dbs.general, 1000)):
+        seed_reference_data(db)
+        seed_session(db, session_id=uid(100), start_time=start_time, original_block_id=uid(200))
+    seed_session(
+        export_dbs.initial,
+        session_id=uid(102),
+        start_time=1600,
+        original_block_id=uid(202),
+    )
+    seed_session(
+        export_dbs.general,
+        session_id=uid(103),
+        start_time=1700,
+        original_block_id=uid(203),
+        rooms=(ROOM_B,),
+    )
+
+
+def test_whole_rows_are_compared_by_default(export_dbs) -> None:
+    _seed_baseline_and_edits(export_dbs)
+    dao = DatabaseDiffDAO(export_dbs.general)
+
+    with dao.attached_db(initial_db(export_dbs.project_id)) as alias:
+        records = dao.get_added_removed_records(alias, "session_rooms")
+
+    assert records == {
+        "added": [{"session_id": uid(103).hex, "room_id": ROOM_B.hex}],
+        "removed": [{"session_id": uid(102).hex, "room_id": ROOM_A.hex}],
+    }
+
+
+def test_columns_limit_what_is_compared_and_returned(export_dbs) -> None:
+    _seed_baseline_and_edits(export_dbs)
+    dao = DatabaseDiffDAO(export_dbs.general)
+
+    with dao.attached_db(initial_db(export_dbs.project_id)) as alias:
+        whole_rows = dao.get_added_removed_records(alias, "sessions")
+        ids_only = dao.get_added_removed_records(alias, "sessions", columns=["id"])
+
+    # As whole rows, the moved session differs too, so it shows up on both sides.
+    assert {row["id"] for row in whole_rows["added"]} == {uid(100).hex, uid(103).hex}
+    assert {row["id"] for row in whole_rows["removed"]} == {uid(100).hex, uid(102).hex}
+    # Compared by id alone, only the sessions missing from one side remain.
+    assert ids_only == {"added": [{"id": uid(103).hex}], "removed": [{"id": uid(102).hex}]}
+
+
+def test_column_names_are_quoted(export_dbs) -> None:
+    _seed_baseline_and_edits(export_dbs)
+    dao = DatabaseDiffDAO(export_dbs.general)
+
+    with dao.attached_db(initial_db(export_dbs.project_id)) as alias:
+        # The whole string is one quoted name, never SQL. SQLite reads a quoted
+        # name that matches no column as a constant, so this compares nothing.
+        records = dao.get_added_removed_records(
+            alias,
+            "sessions",
+            columns=["id FROM sessions; DROP TABLE sessions; --"],
+        )
+        general_rows = export_dbs.general.scalar(text("SELECT COUNT(*) FROM sessions"))
+        initial_rows = export_dbs.general.scalar(text(f'SELECT COUNT(*) FROM "{alias}".sessions'))
+
+    assert records == {"added": [], "removed": []}
+    assert (general_rows, initial_rows) == (2, 2)
