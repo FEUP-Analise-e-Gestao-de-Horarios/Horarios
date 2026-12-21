@@ -22,7 +22,7 @@ describe("buildAddedRemovedSessionHref", () => {
   it("targets the combined dashboard context and carries the added session preview", () => {
     const href = buildAddedRemovedSessionHref("project-1", session, "added");
 
-    expect(href).toContain("/projects/project-1/dashboard/export-session?");
+    expect(href).toContain("/projects/project-1/export/session?");
     expect(href).toContain("week=2026-01-05");
     expect(href).toContain("exportSession=session-1");
     expect(href).toContain("exportSessionChange=added");
