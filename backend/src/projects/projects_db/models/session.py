@@ -24,7 +24,6 @@ class Session(Base):
     __table_args__ = (
         UniqueConstraint("week", "original_block_id"),
         Index("ix_sessions_week_original_block_id", "week", "original_block_id"),
-        Index("ix_sessions_conflict_slot", "week", "weekday", "start_time", "duration", "id"),
         # Covers the per-block min/max(week) lookup in the parallel-candidate
         # query; also serves plain original_block_id filters as a prefix.
         Index("ix_sessions_original_block_id_week", "original_block_id", "week"),

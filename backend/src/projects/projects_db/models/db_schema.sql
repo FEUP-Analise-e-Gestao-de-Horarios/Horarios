@@ -115,9 +115,6 @@ CREATE TABLE sessions (
     UNIQUE (week, original_block_id)
 );
 
-CREATE INDEX ix_sessions_conflict_slot
-    ON sessions(week, weekday, start_time, duration, id);
-
 CREATE TABLE session_rooms (
     session_id  UUID NOT NULL REFERENCES sessions(id),
     room_id     UUID NOT NULL REFERENCES rooms(id),
