@@ -13,7 +13,7 @@ tests/
   factories.py           # make_* row builders for the per-project SQLAlchemy DB
   unit/                  # fast, pure-logic tests — no DB, no HTTP
     ingestion/           # scraper + HTML parser tests (built HTML, no network)
-    exporter/            # exporter graph/compact/schemas/benchmark logic
+    exporter/            # exporter graph/compact/schemas logic
   integration/           # real HTTP requests through the Django test client
     conftest.py          # export_dbs fixture (initial + general project DBs)
     _export_seed.py      # fixed-id reference data + session seeding for the exporter
@@ -29,18 +29,16 @@ tests/
   tests swap in a fake `requests.Session`.
 - **Exporter unit** tests (`unit/exporter/`) cover `src.exporter` as pure logic:
   the graph utilities/types, the `ExportGraph` algorithm (built via `__new__`),
-  the compact⇄expanded payload round-trip, the pydantic schemas and the
-  benchmark statistics.
+  the compact⇄expanded payload round-trip and the pydantic schemas.
 - **Integration** tests drive endpoints end to end via the Django test client,
   backed by a real, seeded, per-project SQLite file. Example:
   `integration/test_smoke_endpoint.py`. `integration/test_ingestion_manager.py`
   drives the whole `IngestionManager` pipeline with only the `Scraper` faked.
   The exporter pipeline is covered by `integration/test_export_endpoint.py`
-  (`POST /export/` end to end), `integration/test_export_graph_pipeline.py`
-  (`ExportGraph` against real initial/general databases) and
-  `integration/test_export_benchmark.py` (the benchmark mutation/run helpers).
-  These use the `export_dbs` fixture, which provisions *both* the initial and
-  general project databases.
+  (`POST /export/` end to end) and `integration/test_export_graph_pipeline.py`
+  (`ExportGraph` against real initial/general databases). These use the
+  `export_dbs` fixture, which provisions *both* the initial and general project
+  databases.
 
 ## How to run
 
