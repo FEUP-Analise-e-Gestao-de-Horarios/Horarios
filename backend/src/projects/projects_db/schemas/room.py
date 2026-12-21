@@ -1,9 +1,8 @@
-import datetime
 from uuid import UUID
 
 from pydantic import BaseModel
 
-from src.projects.projects_db.schemas.weekday import WeekDay
+from src.projects.projects_db.schemas.conflict import ResourceConflict
 
 
 class RoomStats(BaseModel):
@@ -18,16 +17,6 @@ class RoomStats(BaseModel):
     red_blocks: int
 
 
-class RoomConflict(dict):
+class RoomConflict(ResourceConflict):
     room_id: UUID
     room_name: str
-
-    week: datetime.date
-    weeks: list[datetime.date]
-    weekday: WeekDay
-    start_time: int
-    duration: int
-
-    collisions: int
-    session_ids: list[UUID]
-    subject_labels: list[str]

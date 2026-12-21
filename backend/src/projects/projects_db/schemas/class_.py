@@ -1,9 +1,8 @@
-from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel
 
-from src.projects.projects_db.schemas.weekday import WeekDay
+from src.projects.projects_db.schemas.conflict import ResourceConflict
 
 
 class ClassStats(BaseModel):
@@ -16,16 +15,6 @@ class ClassStats(BaseModel):
     sessions: int
 
 
-class ClassConflict(dict):
+class ClassConflict(ResourceConflict):
     class_id: UUID
     class_code: str
-
-    week: datetime.date
-    weeks: list[datetime.date]
-    weekday: WeekDay
-    start_time: int
-    duration: int
-
-    collisions: int
-    session_ids: list[UUID]
-    subject_labels: list[str]

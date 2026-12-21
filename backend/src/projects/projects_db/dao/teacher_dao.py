@@ -118,4 +118,4 @@ class TeacherDAO(BaseDAO[Teacher]):
             ),
         )
 
-        return [TeacherConflict(**row) for row in rows]
+        return [TeacherConflict.model_validate(row) for row in rows]

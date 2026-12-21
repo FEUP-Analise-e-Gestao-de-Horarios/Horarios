@@ -187,4 +187,4 @@ class ClassDAO(BaseDAO[Class]):
             ),
         )
 
-        return [ClassConflict(**row) for row in rows]
+        return [ClassConflict.model_validate(row) for row in rows]

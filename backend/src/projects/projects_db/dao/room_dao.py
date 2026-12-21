@@ -112,4 +112,4 @@ class RoomDAO(BaseDAO[Room]):
             ),
         )
 
-        return [RoomConflict(**row) for row in rows]
+        return [RoomConflict.model_validate(row) for row in rows]

@@ -187,6 +187,8 @@ class ExportModificationStep(BaseModel):
 class ExportConflictBase(BaseModel):
     """Common timing and collision details for resource conflict rows."""
 
+    model_config = ConfigDict(from_attributes=True)
+
     week: ExportString
     weeks: list[ExportString] | None = None
     weekday: ExportString
