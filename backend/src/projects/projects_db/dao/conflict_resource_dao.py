@@ -1,14 +1,18 @@
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import cast
+from typing import Any, cast
 
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import ColumnElement, FromClause, RowMapping, func, select
+from sqlalchemy.orm import InstrumentedAttribute, Session
 
+from src.projects.projects_db.base import Base
 from src.projects.projects_db.models.session import Session as SessionModel
 from src.projects.projects_db.models.session_class_subject import SessionClassSubject
 from src.projects.projects_db.models.subject import Subject
+
+type ConflictRecord = dict[str, Any]
+"""One conflict window being assembled, keyed by the names used in the conflict payload."""
 
 
 @dataclass(frozen=True)
@@ -16,7 +20,7 @@ class ConflictResourceColumn:
     """A selected resource column and the alias used in the conflict payload."""
 
     alias: str
-    column: object
+    column: InstrumentedAttribute[Any]
 
 
 @dataclass(frozen=True)
@@ -27,12 +31,12 @@ class ConflictResourceSpec:
     columns are its references to the resource and to the session.
     """
 
-    model: object
+    model: type[Base]
     id_column: ConflictResourceColumn
     identifying_columns: Sequence[ConflictResourceColumn]
-    link: object
-    link_resource_column: object
-    link_session_column: object
+    link: FromClause | type[Base]
+    link_resource_column: ColumnElement[Any] | InstrumentedAttribute[Any]
+    link_session_column: ColumnElement[Any] | InstrumentedAttribute[Any]
 
 
 class ConflictResourceDAO:
@@ -51,36 +55,35 @@ class ConflictResourceDAO:
 
     def _cluster_overlaps(
         self,
-        rows: Sequence[object],
+        rows: Sequence[RowMapping],
         identity_columns: Sequence[ConflictResourceColumn],
-    ) -> list[dict[str, object]]:
-        buckets: dict[tuple[object, ...], list[dict[str, object]]] = defaultdict(list)
+    ) -> list[ConflictRecord]:
+        buckets: dict[tuple[Any, ...], list[ConflictRecord]] = defaultdict(list)
 
         for row in rows:
-            row_mapping = row._mapping
-            identity = {column.alias: row_mapping[column.alias] for column in identity_columns}
+            identity = {column.alias: row[column.alias] for column in identity_columns}
             bucket_key = (
-                *(row_mapping[column.alias] for column in identity_columns),
-                row.week,
-                row.weekday,
+                *(row[column.alias] for column in identity_columns),
+                row["week"],
+                row["weekday"],
             )
-            start_min = self.to_minutes(row.start_time)
-            end_min = start_min + int(row.duration) * 30
+            start_min = self.to_minutes(row["start_time"])
+            end_min = start_min + int(row["duration"]) * 30
 
             buckets[bucket_key].append(
                 {
                     "identity": identity,
-                    "week": row.week,
-                    "weekday": row.weekday,
-                    "start_time": row.start_time,
-                    "duration": row.duration,
+                    "week": row["week"],
+                    "weekday": row["weekday"],
+                    "start_time": row["start_time"],
+                    "duration": row["duration"],
                     "start_min": start_min,
                     "end_min": end_min,
-                    "session_id": row.session_id,
+                    "session_id": row["session_id"],
                 },
             )
 
-        conflicts: list[dict[str, object]] = []
+        conflicts: list[ConflictRecord] = []
 
         for bucket_rows in buckets.values():
             sorted_rows = sorted(
@@ -92,7 +95,7 @@ class ConflictResourceDAO:
                 ),
             )
 
-            current_cluster: dict[str, object] | None = None
+            current_cluster: ConflictRecord | None = None
 
             for row in sorted_rows:
                 if current_cluster is None:
@@ -152,10 +155,10 @@ class ConflictResourceDAO:
 
     @staticmethod
     def _group_recurring_conflicts(
-        conflicts: Sequence[dict[str, object]],
+        conflicts: Sequence[ConflictRecord],
         identity_columns: Sequence[ConflictResourceColumn],
-    ) -> list[dict[str, object]]:
-        grouped: dict[tuple[object, ...], dict[str, object]] = {}
+    ) -> list[ConflictRecord]:
+        grouped: dict[tuple[Any, ...], ConflictRecord] = {}
 
         for conflict in conflicts:
             key = (
@@ -180,7 +183,7 @@ class ConflictResourceDAO:
             cast("list[object]", existing["session_ids"]).extend(session_ids)
             existing["collisions"] = max(int(existing["collisions"]), len(session_ids))
 
-        result = []
+        result: list[ConflictRecord] = []
         for conflict in grouped.values():
             weeks = sorted(set(cast("Sequence[object]", conflict["weeks"])), key=str)
             session_ids = sorted(
@@ -207,7 +210,7 @@ class ConflictResourceDAO:
             ),
         )
 
-    def _add_subject_labels(self, conflicts: list[dict[str, object]]) -> list[dict[str, object]]:
+    def _add_subject_labels(self, conflicts: list[ConflictRecord]) -> list[ConflictRecord]:
         session_ids = {
             session_id
             for conflict in conflicts
@@ -226,7 +229,7 @@ class ConflictResourceDAO:
             .join(Subject, Subject.id == SessionClassSubject.subject_id)
             .where(SessionClassSubject.session_id.in_(session_ids)),
         ).all()
-        labels_by_session: dict[object, list[tuple[object, str]]] = defaultdict(list)
+        labels_by_session: dict[Any, list[tuple[Any, str]]] = defaultdict(list)
         for row in rows:
             labels_by_session[row.session_id].append(
                 (row.class_id, f"{row.acronym} ({row.code})"),
@@ -247,7 +250,7 @@ class ConflictResourceDAO:
     def _get_overlapping_days(
         self,
         spec: ConflictResourceSpec,
-    ) -> set[tuple[object, object, object]]:
+    ) -> set[tuple[Any, Any, Any]]:
         """Return the (resource id, week, weekday) combinations that hold an overlap.
 
         SQLite walks each resource's sessions for a day in start order, keeping
@@ -282,12 +285,14 @@ class ConflictResourceDAO:
             .distinct()
         )
 
-        return {tuple(row) for row in self.session.execute(stmt).all()}
+        return {
+            (row.resource_id, row.week, row.weekday) for row in self.session.execute(stmt).all()
+        }
 
     def get_conflicting_slots(
         self,
         spec: ConflictResourceSpec,
-    ) -> list[dict[str, object]]:
+    ) -> list[ConflictRecord]:
         """Return overlapping resource allocations grouped into conflict windows."""
         identity_columns = (spec.id_column, *spec.identifying_columns)
 
@@ -314,8 +319,8 @@ class ConflictResourceDAO:
         # The query narrows by resource; keep only the days that hold an overlap.
         rows = [
             row
-            for row in self.session.execute(stmt).all()
-            if (row._mapping[spec.id_column.alias], row.week, row.weekday) in overlapping_days
+            for row in self.session.execute(stmt).mappings().all()
+            if (row[spec.id_column.alias], row["week"], row["weekday"]) in overlapping_days
         ]
 
         conflicts = self._cluster_overlaps(rows, identity_columns)

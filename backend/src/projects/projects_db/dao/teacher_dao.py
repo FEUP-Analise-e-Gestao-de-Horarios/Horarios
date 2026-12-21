@@ -1,4 +1,5 @@
 from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from src.projects.projects_db.dao.base_dao import BaseDAO
 from src.projects.projects_db.dao.conflict_resource_dao import (
@@ -7,7 +8,6 @@ from src.projects.projects_db.dao.conflict_resource_dao import (
     ConflictResourceSpec,
 )
 from src.projects.projects_db.models._secondary_tables import session_teachers
-from src.projects.projects_db.models.session import Session
 from src.projects.projects_db.models.session_class_subject import SessionClassSubject
 from src.projects.projects_db.models.teacher import Teacher
 from src.projects.projects_db.models.teacher_red_block import TeacherRedBlock
