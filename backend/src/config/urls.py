@@ -9,16 +9,11 @@ from django.urls import include, path
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.generic import TemplateView
 
-from src.projects.views.export import ProjectExportView
-
 # SPA (Single Page Application) for React
 spa_view = ensure_csrf_cookie(
     TemplateView.as_view(template_name="index.html"),
 )
 
-projectpatterns = [
-    path("export/<int:project_id>", ProjectExportView.as_view()),
-]
 
 urlpatterns = [
     # React URLs
@@ -68,5 +63,4 @@ urlpatterns = [
     path("api/projects/", include("src.projects.urls")),
     path("api/auth/", include("src.login.urls")),
     path("admin/", admin.site.urls, name="admin"),  # TODO Check URL
-    path("project/", include(projectpatterns)),
 ]
