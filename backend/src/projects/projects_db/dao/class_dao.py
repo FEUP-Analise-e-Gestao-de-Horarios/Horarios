@@ -17,7 +17,6 @@ from src.projects.projects_db.models import (
 )
 from src.projects.projects_db.models._secondary_tables import session_teachers
 from src.projects.projects_db.models.session import Session
-from src.projects.projects_db.models.subject import Subject
 from src.projects.projects_db.schemas.class_ import ClassConflict, ClassStats
 
 
@@ -134,32 +133,6 @@ class ClassDAO(BaseDAO[Class]):
         rows = self.session.execute(stmt).all()
 
         return [ClassStats.model_validate(row, from_attributes=True) for row in rows]
-
-    # -------------------------------------------------------------------
-    # -- Get Others
-    # -------------------------------------------------------------------
-
-    def get_subjects(self, class_id: UUID) -> list[Subject]:
-        """Return distinct subjects associated with the given class."""
-        return list(
-            self.session.scalars(
-                select(Subject)
-                .join(SessionClassSubject, SessionClassSubject.subject_id == Subject.id)
-                .where(SessionClassSubject.class_id == class_id)
-                .distinct(),
-            ).all(),
-        )
-
-    def get_sessions(self, class_id: UUID) -> list[Session]:
-        """Return distinct sessions that the given class participates in."""
-        return list(
-            self.session.scalars(
-                select(DBSession)
-                .join(SessionClassSubject, SessionClassSubject.session_id == Session.id)
-                .where(SessionClassSubject.class_id == class_id)
-                .distinct(),
-            ).all(),
-        )
 
     def get_conflicting_slots(self) -> list[ClassConflict]:
         """Return overlapping class allocations grouped into conflict windows.
