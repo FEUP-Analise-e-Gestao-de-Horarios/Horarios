@@ -3,15 +3,13 @@ import re
 import string
 from collections.abc import Hashable, Iterable, Sequence
 from pathlib import Path
-from typing import Any, TypedDict, TypeVar
+from typing import Any, TypedDict
 from uuid import UUID
 
 from sqlalchemy import inspect, select, text
 from sqlalchemy.orm import Session
 
 from src.projects.projects_db.base import Base
-
-T = TypeVar("T", bound=Base)
 
 type DBAlias = str
 """SQLite schema alias assigned to a database attached on the current connection.
@@ -130,14 +128,6 @@ class BaseDAO[T: Base]:
         """
         return self.session.get(self.model, primary_key)
 
-    def get_all(self) -> list[T]:
-        """Retrieve all records of this model.
-
-        Returns:
-            A list of all model instances, in an unspecified order.
-        """
-        return self.session.query(self.model).all()
-
     def get_multiple(self, primary_keys: Sequence[DBRecordKey]) -> list[T]:
         pk_cols = inspect(self.model).primary_key
 
@@ -164,14 +154,6 @@ class BaseDAO[T: Base]:
         if self.flush_on_create:
             self.session.flush()
         return instance
-
-    def delete(self, instance: T) -> None:
-        """Mark a model instance for deletion from the database.
-
-        Args:
-            instance: The model instance to delete.
-        """
-        self.session.delete(instance)
 
     def delete_by_id(self, primary_key: DBRecordKey) -> bool:
         """Delete a record by its primary key.

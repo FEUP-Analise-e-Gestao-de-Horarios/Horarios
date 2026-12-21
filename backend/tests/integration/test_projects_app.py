@@ -3,7 +3,6 @@ import tempfile
 import uuid
 from http import HTTPStatus
 from pathlib import Path
-from unittest.mock import patch
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -214,18 +213,6 @@ class SessionDeletionEndpointTests(TestCase):
             response.json()["data"]["classes_conflicts"][0]["subject_labels"],
             ["TEST (TEST001)"],
         )
-
-    def test_export_generation_does_not_load_all_sessions(self) -> None:
-        with patch(
-            "src.projects.projects_db.dao.base_dao.BaseDAO.get_all",
-            side_effect=AssertionError("export generation should use scoped loaders"),
-        ):
-            response = self.client.post(
-                f"/api/projects/{self.project.pk}/export/",
-                content_type="application/json",
-            )
-
-        self.assertEqual(response.status_code, HTTPStatus.OK)
 
     def test_teachers_endpoint_includes_red_block_count(self) -> None:
         response = self.client.get(f"/api/projects/{self.project.pk}/teachers/")
