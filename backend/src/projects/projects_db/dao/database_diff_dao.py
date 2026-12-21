@@ -77,6 +77,34 @@ class DatabaseDiffDAO:
     def __init__(self, session: Session) -> None:
         self.session = session
 
+    @contextmanager
+    def attached_db(self, other_db_path: str | Path) -> Generator[DBAlias]:
+        """Attach another SQLite database for the duration of a ``with`` block.
+
+        The database is detached when the block exits, even if it raises, so a
+        failure cannot leave it attached to the pooled connection.
+
+        Args:
+            other_db_path: Filesystem path to the SQLite database file to
+                attach.
+
+        Yields:
+            The generated alias that qualifies tables from the attached
+            database inside the block.
+        """
+        alias: DBAlias = "".join(random.choices(string.ascii_lowercase, k=8))
+        quoted_alias = self.quote_identifier(alias)
+
+        conn = self.session.connection()
+        conn.execute(
+            text(f"ATTACH DATABASE :db_path AS {quoted_alias}"),
+            {"db_path": str(other_db_path)},
+        )
+        try:
+            yield alias
+        finally:
+            conn.execute(text(f"DETACH DATABASE {quoted_alias}"))
+
     @staticmethod
     def quote_identifier(identifier: str) -> str:
         return '"' + identifier.replace('"', '""') + '"'
@@ -232,7 +260,7 @@ class DatabaseDiffDAO:
             else:
                 pk_value = tuple(row[pk_name] for pk_name in pk_names)
 
-            changes = {
+            changes: RecordChanges = {
                 column: {
                     "old": row[f"{column}_old"],
                     "new": row[f"{column}_new"],
@@ -243,31 +271,3 @@ class DatabaseDiffDAO:
             diffs[pk_value] = changes
 
         return diffs
-
-    @contextmanager
-    def attached_db(self, other_db_path: str | Path) -> Generator[DBAlias]:
-        """Attach another SQLite database for the duration of a ``with`` block.
-
-        The database is detached when the block exits, even if it raises, so a
-        failure cannot leave it attached to the pooled connection.
-
-        Args:
-            other_db_path: Filesystem path to the SQLite database file to
-                attach.
-
-        Yields:
-            The generated alias that qualifies tables from the attached
-            database inside the block.
-        """
-        alias: DBAlias = "".join(random.choices(string.ascii_lowercase, k=8))
-        quoted_alias = self.quote_identifier(alias)
-
-        conn = self.session.connection()
-        conn.execute(
-            text(f"ATTACH DATABASE :db_path AS {quoted_alias}"),
-            {"db_path": str(other_db_path)},
-        )
-        try:
-            yield alias
-        finally:
-            conn.execute(text(f"DETACH DATABASE {quoted_alias}"))

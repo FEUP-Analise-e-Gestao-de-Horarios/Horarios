@@ -9,9 +9,10 @@ ends, whether or not it failed.
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session as DBSession
 
 from src.projects.projects_db.dao import DatabaseDiffDAO
+from src.projects.projects_db.models import Room, Session
 from src.projects.projects_db.paths import initial_db
 from tests.integration._export_seed import (
     ROOM_A,
@@ -22,7 +23,7 @@ from tests.integration._export_seed import (
 )
 
 
-def _attached(session: Session) -> list[str]:
+def _attached(session: DBSession) -> list[str]:
     """Names of the databases attached to the session's connection."""
     return [row[1] for row in session.execute(text("PRAGMA database_list"))]
 
@@ -142,3 +143,72 @@ def test_column_names_are_quoted(export_dbs) -> None:
 
     assert records == {"added": [], "removed": []}
     assert (general_rows, initial_rows) == (2, 2)
+
+
+# ---------------------------------------------------------------------------
+# -- get_changes_only
+# ---------------------------------------------------------------------------
+
+
+def test_changed_columns_are_reported_with_old_and_new_values(export_dbs) -> None:
+    _seed_baseline_and_edits(export_dbs)
+    dao = DatabaseDiffDAO(export_dbs.general)
+
+    with dao.attached_db(initial_db(export_dbs.project_id)) as alias:
+        changes = dao.get_changes_only(Session, alias)
+
+    # Only the column that differs is listed: "old" is the attached database's value.
+    assert changes == {uid(100).hex: {"start_time": {"old": 830, "new": 1000}}}
+
+
+def test_rows_on_one_side_only_are_not_changes(export_dbs) -> None:
+    _seed_baseline_and_edits(export_dbs)
+    dao = DatabaseDiffDAO(export_dbs.general)
+
+    with dao.attached_db(initial_db(export_dbs.project_id)) as alias:
+        changes = dao.get_changes_only(Session, alias)
+
+    # Sessions 102 and 103 each exist in a single database: they are added or
+    # removed rows, reported by get_added_removed_records instead.
+    assert uid(102).hex not in changes
+    assert uid(103).hex not in changes
+
+
+def test_identical_tables_have_no_changes(export_dbs) -> None:
+    for db in (export_dbs.initial, export_dbs.general):
+        seed_reference_data(db)
+        seed_session(db, session_id=uid(100), start_time=830, original_block_id=uid(200))
+    dao = DatabaseDiffDAO(export_dbs.general)
+
+    with dao.attached_db(initial_db(export_dbs.project_id)) as alias:
+        assert dao.get_changes_only(Session, alias) == {}
+        assert dao.get_changes_only(Room, alias) == {}
+
+
+def test_a_change_to_or_from_null_is_detected(export_dbs) -> None:
+    for db in (export_dbs.initial, export_dbs.general):
+        seed_reference_data(db)
+    # Room A gains a type it did not have; room B loses its size.
+    baseline_room = export_dbs.initial.get(Room, ROOM_A)
+    current_room_a = export_dbs.general.get(Room, ROOM_A)
+    current_room_b = export_dbs.general.get(Room, ROOM_B)
+    assert baseline_room is not None
+    assert current_room_a is not None
+    assert current_room_b is not None
+    new_type = current_room_a.type
+    old_size = current_room_b.size
+    baseline_room.type = None
+    current_room_b.size = None
+    export_dbs.initial.commit()
+    export_dbs.general.commit()
+    dao = DatabaseDiffDAO(export_dbs.general)
+
+    with dao.attached_db(initial_db(export_dbs.project_id)) as alias:
+        changes = dao.get_changes_only(Room, alias)
+
+    assert new_type is not None
+    assert old_size is not None
+    assert changes == {
+        ROOM_A.hex: {"type": {"old": None, "new": new_type}},
+        ROOM_B.hex: {"size": {"old": old_size, "new": None}},
+    }
