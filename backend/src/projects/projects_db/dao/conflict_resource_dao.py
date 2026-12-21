@@ -44,14 +44,6 @@ class ConflictResourceDAO:
         self.session = session
 
     @staticmethod
-    def _mapping_for_columns(
-        row: object,
-        columns: Sequence[ConflictResourceColumn],
-    ) -> dict[str, object]:
-        row_mapping = row._mapping
-        return {column.alias: row_mapping[column.alias] for column in columns}
-
-    @staticmethod
     def to_minutes(hhmm: int) -> int:
         return (hhmm // 100) * 60 + (hhmm % 100)
 
@@ -272,15 +264,6 @@ class ConflictResourceDAO:
 
         for join in spec.joins:
             stmt = stmt.join(join.target, join.onclause)
-
-        stmt = stmt.order_by(
-            *(column.column for column in spec.identifying_columns),
-            SessionModel.week,
-            SessionModel.weekday,
-            SessionModel.start_time,
-            SessionModel.duration,
-            SessionModel.id,
-        )
 
         rows = self.session.execute(stmt).all()
 
