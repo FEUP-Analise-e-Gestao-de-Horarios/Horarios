@@ -86,7 +86,6 @@
   },
   "js/ts.tsdk.path": "frontend/node_modules/typescript/lib",
   "python-envs.defaultEnvManager": "ms-python.python:venv",
-  "python.analysis.extraPaths": ["backend/"],
   "[python]": {
     "editor.defaultFormatter": "charliermarsh.ruff"
   },
