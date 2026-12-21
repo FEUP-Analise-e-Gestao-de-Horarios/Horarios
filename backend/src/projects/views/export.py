@@ -10,6 +10,7 @@ from src.exporter.export_graph import ExportGraph
 from src.exporter.schemas import ProjectExportPayload
 from src.projects.projects_db.dao import (
     ClassDAO,
+    DatabaseDiffDAO,
     ExportChecklistDAO,
     RoomDAO,
     SessionDAO,
@@ -38,7 +39,7 @@ class ProjectExportView(View):
         with get_project_session(general_db(project_id)) as db_session:
             session_dao = SessionDAO(db_session)
 
-            with session_dao.attached_db(initial_db(project_id)) as alias:
+            with DatabaseDiffDAO(db_session).attached_db(initial_db(project_id)) as alias:
                 added_removed_sessions = session_dao.get_added_removed_records(alias)
                 modifications = session_dao.get_changes_only(alias)
 

@@ -34,7 +34,7 @@ from src.exporter.export_graph_utils import (
     to_uuid,
 )
 from src.exporter.schemas import ExportModificationStep, ExportSessionSnapshot
-from src.projects.projects_db.dao.base_dao import ChangedRecords
+from src.projects.projects_db.dao.database_diff_dao import ChangedRecords
 from src.projects.projects_db.paths import general_db, initial_db
 from src.projects.projects_db.registry import get_session
 

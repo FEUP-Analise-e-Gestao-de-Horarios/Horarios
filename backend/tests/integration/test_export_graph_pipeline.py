@@ -10,6 +10,7 @@ HTTP layer, which ``test_export_endpoint.py`` covers.
 """
 
 from src.exporter.export_graph import ExportGraph
+from src.projects.projects_db.dao.database_diff_dao import DatabaseDiffDAO
 from src.projects.projects_db.dao.session_dao import SessionDAO
 from src.projects.projects_db.paths import general_db, initial_db
 from src.projects.projects_db.registry import get_session, init_engine
@@ -34,7 +35,7 @@ def build_graph(project_id: int) -> tuple[dict, ExportGraph]:
     init_engine(general_db(project_id))
     with get_session(general_db(project_id)) as session:
         dao = SessionDAO(session)
-        with dao.attached_db(initial_db(project_id)) as alias:
+        with DatabaseDiffDAO(session).attached_db(initial_db(project_id)) as alias:
             changes = dao.get_changes_only(alias)
 
     return changes, ExportGraph(changes, project_id)

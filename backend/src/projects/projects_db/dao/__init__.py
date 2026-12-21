@@ -1,5 +1,6 @@
 from .class_dao import ClassDAO
 from .class_red_block_dao import ClassRedBlockDAO
+from .database_diff_dao import DatabaseDiffDAO
 from .degree_dao import DegreeDAO
 from .export_checklist_dao import ExportChecklistDAO
 from .room_dao import RoomDAO
@@ -15,6 +16,7 @@ from .year_dao import YearDAO
 __all__ = [
     "ClassDAO",
     "ClassRedBlockDAO",
+    "DatabaseDiffDAO",
     "DegreeDAO",
     "ExportChecklistDAO",
     "RoomDAO",

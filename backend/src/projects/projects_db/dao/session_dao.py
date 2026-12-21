@@ -9,13 +9,14 @@ from sqlalchemy.orm import Session as DBSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.interfaces import LoaderOption
 
-from src.projects.projects_db.dao.base_dao import (
+from src.projects.projects_db.dao.base_dao import BaseDAO
+from src.projects.projects_db.dao.class_dao import ClassDAO
+from src.projects.projects_db.dao.database_diff_dao import (
     AddedRemovedRecords,
-    BaseDAO,
     ChangedRecords,
+    DatabaseDiffDAO,
     DBAlias,
 )
-from src.projects.projects_db.dao.class_dao import ClassDAO
 from src.projects.projects_db.dao.room_dao import RoomDAO
 from src.projects.projects_db.dao.subject_dao import SubjectDAO
 from src.projects.projects_db.dao.teacher_dao import TeacherDAO
@@ -45,6 +46,7 @@ class SessionDAO(BaseDAO[Session]):
 
     def __init__(self, session: DBSession) -> None:
         super().__init__(Session, session)
+        self._diff = DatabaseDiffDAO(session)
 
     @classmethod
     def _load_options(cls, includes: Iterable[Include]) -> list[LoaderOption]:
@@ -521,9 +523,9 @@ class SessionDAO(BaseDAO[Session]):
         return {"added": [], "removed": []}
 
     def _get_common_session_id_strings(self, other_db_alias: DBAlias) -> set[str]:
-        other_alias = self._validate_db_alias(other_db_alias)
-        current_table = self._qualified_table_name("main", Session.__tablename__)
-        other_table = self._qualified_table_name(other_alias, Session.__tablename__)
+        other_alias = self._diff.validate_db_alias(other_db_alias)
+        current_table = self._diff.qualified_table_name("main", Session.__tablename__)
+        other_table = self._diff.qualified_table_name(other_alias, Session.__tablename__)
 
         query = text(
             f"""
@@ -597,12 +599,11 @@ class SessionDAO(BaseDAO[Session]):
                 )
 
     def get_changes_only(self, other_db_alias: DBAlias) -> ChangedRecords:
-        changes = BaseDAO.get_changes_only(self, other_db_alias)
+        changes = self._diff.get_changes_only(self.model, other_db_alias)
         session_key_lookup = {str(session_id): session_id for session_id in changes}
         common_session_ids = self._get_common_session_id_strings(other_db_alias)
 
-        room_changes = BaseDAO.get_added_removed_records(
-            self,
+        room_changes = self._diff.get_added_removed_records(
             other_db_alias,
             ["*"],
             "session_rooms",
@@ -627,8 +628,7 @@ class SessionDAO(BaseDAO[Session]):
             ),
         )
 
-        teacher_changes = BaseDAO.get_added_removed_records(
-            self,
+        teacher_changes = self._diff.get_added_removed_records(
             other_db_alias,
             ["*"],
             "session_teachers",
@@ -652,8 +652,7 @@ class SessionDAO(BaseDAO[Session]):
             ),
         )
 
-        class_subject_changes = BaseDAO.get_added_removed_records(
-            self,
+        class_subject_changes = self._diff.get_added_removed_records(
             other_db_alias,
             ["*"],
             SessionClassSubject.__tablename__,
@@ -720,12 +719,12 @@ class SessionDAO(BaseDAO[Session]):
         return changes
 
     def get_added_removed_records(self, other_db_alias: DBAlias) -> AddedRemovedRecords:
-        records = super().get_added_removed_records(
+        records = self._diff.get_added_removed_records(
             other_db_alias,
             ["id"],
             self.model.__tablename__,
         )
-        other_alias = self._validate_db_alias(other_db_alias)
+        other_alias = self._diff.validate_db_alias(other_db_alias)
 
         return {
             "added": self._get_export_session_records("main", records["added"]),
@@ -741,17 +740,17 @@ class SessionDAO(BaseDAO[Session]):
         if not session_ids:
             return []
 
-        sessions_table = self._qualified_table_name(db_alias, Session.__tablename__)
-        session_rooms_table = self._qualified_table_name(db_alias, session_rooms.name)
-        rooms_table = self._qualified_table_name(db_alias, Room.__tablename__)
-        session_teachers_table = self._qualified_table_name(db_alias, session_teachers.name)
-        teachers_table = self._qualified_table_name(db_alias, Teacher.__tablename__)
-        class_subjects_table = self._qualified_table_name(
+        sessions_table = self._diff.qualified_table_name(db_alias, Session.__tablename__)
+        session_rooms_table = self._diff.qualified_table_name(db_alias, session_rooms.name)
+        rooms_table = self._diff.qualified_table_name(db_alias, Room.__tablename__)
+        session_teachers_table = self._diff.qualified_table_name(db_alias, session_teachers.name)
+        teachers_table = self._diff.qualified_table_name(db_alias, Teacher.__tablename__)
+        class_subjects_table = self._diff.qualified_table_name(
             db_alias,
             SessionClassSubject.__tablename__,
         )
-        classes_table = self._qualified_table_name(db_alias, Class.__tablename__)
-        subjects_table = self._qualified_table_name(db_alias, Subject.__tablename__)
+        classes_table = self._diff.qualified_table_name(db_alias, Class.__tablename__)
+        subjects_table = self._diff.qualified_table_name(db_alias, Subject.__tablename__)
 
         query = text(
             f"""

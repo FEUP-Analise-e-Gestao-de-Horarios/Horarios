@@ -1,4 +1,4 @@
-"""Integration tests for ``BaseDAO.attached_db``.
+"""Integration tests for ``DatabaseDiffDAO.attached_db``.
 
 The exporter reads the baseline (initial) database by attaching it to the
 connection of the current (general) one. SQLite allows only a handful of
@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from src.projects.projects_db.dao import SessionDAO
+from src.projects.projects_db.dao import DatabaseDiffDAO
 from src.projects.projects_db.paths import initial_db
 from tests.integration._export_seed import seed_reference_data, seed_session, uid
 
@@ -28,7 +28,7 @@ def test_alias_reaches_the_other_database_inside_the_block(export_dbs) -> None:
         start_time=830,
         original_block_id=uid(200),
     )
-    dao = SessionDAO(export_dbs.general)
+    dao = DatabaseDiffDAO(export_dbs.general)
 
     with dao.attached_db(initial_db(export_dbs.project_id)) as alias:
         assert alias in _attached(export_dbs.general)
@@ -38,7 +38,7 @@ def test_alias_reaches_the_other_database_inside_the_block(export_dbs) -> None:
 
 
 def test_database_is_detached_after_the_block(export_dbs) -> None:
-    dao = SessionDAO(export_dbs.general)
+    dao = DatabaseDiffDAO(export_dbs.general)
     before = _attached(export_dbs.general)
 
     with dao.attached_db(initial_db(export_dbs.project_id)) as alias:
@@ -49,7 +49,7 @@ def test_database_is_detached_after_the_block(export_dbs) -> None:
 
 
 def test_database_is_detached_when_the_block_raises(export_dbs) -> None:
-    dao = SessionDAO(export_dbs.general)
+    dao = DatabaseDiffDAO(export_dbs.general)
     before = _attached(export_dbs.general)
 
     # More failures than SQLite allows attached databases: none may be left behind.
