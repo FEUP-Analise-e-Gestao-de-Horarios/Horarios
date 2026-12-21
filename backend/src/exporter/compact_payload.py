@@ -2,11 +2,15 @@ from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from typing import cast
 
+from pydantic import BaseModel
+
 from src.exporter.schemas import (
     CompactExportConflict,
     CompactExportConflictKind,
     CompactProjectExportPayload,
     ExportJsonValue,
+    ExportPayload,
+    PayloadFormat,
     ProjectExportPayload,
 )
 
@@ -148,6 +152,34 @@ def expand_compact_export_payload(
             "checked_item_keys": deepcopy(compact_data.get("checked_item_keys", [])),
         },
     )
+
+
+def format_export_payload(
+    data: ExportPayload | Mapping[str, ExportJsonValue],
+    payload_format: PayloadFormat,
+) -> dict[str, ExportJsonValue]:
+    """Render a compact or expanded payload (model or mapping) in the requested format."""
+    if isinstance(data, BaseModel):
+        model = data
+    elif data.get("format") == COMPACT_EXPORT_FORMAT:
+        model = CompactProjectExportPayload.model_validate(data)
+    else:
+        model = ProjectExportPayload.model_validate(data)
+
+    if isinstance(model, CompactProjectExportPayload):
+        if payload_format == "compact":
+            return cast(dict[str, ExportJsonValue], model.model_dump(mode="json"))
+        return cast(
+            dict[str, ExportJsonValue],
+            expand_compact_export_payload(model).model_dump(mode="json"),
+        )
+
+    if payload_format == "compact":
+        return cast(
+            dict[str, ExportJsonValue],
+            compact_export_payload(model).model_dump(mode="json"),
+        )
+    return cast(dict[str, ExportJsonValue], model.model_dump(mode="json"))
 
 
 def compact_conflict_kind(conflict: CompactConflictRecord) -> str | None:

@@ -10,7 +10,7 @@ from typing import Any
 from django.conf import settings
 
 from src.core.schemas import SuccessResponse
-from src.exporter.compact_payload import compact_export_payload
+from src.exporter.compact_payload import compact_export_payload, format_export_payload
 from src.exporter.export_graph import ExportGraph
 from src.exporter.schemas import PayloadFormat, ProjectExportPayload
 from src.projects.projects_db.dao.class_dao import ClassDAO
@@ -18,7 +18,6 @@ from src.projects.projects_db.dao.room_dao import RoomDAO
 from src.projects.projects_db.dao.session_dao import SessionDAO
 from src.projects.projects_db.dao.teacher_dao import TeacherDAO
 from src.projects.projects_db.registry import get_session, init_engine
-from src.projects.views.export import ProjectExportView
 
 
 @dataclass(frozen=True)
@@ -187,7 +186,7 @@ def run_export_benchmark(
             )
             response_data = measure(
                 "response_format",
-                lambda: ProjectExportView.format_export_payload(
+                lambda: format_export_payload(
                     compact_payload_model,
                     payload_format,
                 ),

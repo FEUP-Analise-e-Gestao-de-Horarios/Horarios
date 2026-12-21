@@ -1,7 +1,5 @@
 import json
-from collections.abc import Mapping
 from time import time
-from typing import cast
 from uuid import UUID
 
 from django.http import HttpRequest, HttpResponse, JsonResponse
@@ -10,19 +8,9 @@ from pydantic import BaseModel
 
 from src.core.errors import NotAuthenticatedResponse, ProjectNotFoundResponse
 from src.core.schemas import SuccessResponse
-from src.exporter.compact_payload import (
-    COMPACT_EXPORT_FORMAT,
-    compact_export_payload,
-    expand_compact_export_payload,
-)
+from src.exporter.compact_payload import compact_export_payload, format_export_payload
 from src.exporter.export_graph import ExportGraph
-from src.exporter.schemas import (
-    CompactProjectExportPayload,
-    ExportJsonValue,
-    ExportPayload,
-    PayloadFormat,
-    ProjectExportPayload,
-)
+from src.exporter.schemas import PayloadFormat, ProjectExportPayload
 from src.projects.models import Project
 from src.projects.projects_db.dao.class_dao import ClassDAO
 from src.projects.projects_db.dao.export_checklist_dao import ExportChecklistDAO
@@ -128,36 +116,9 @@ class ProjectExportView(View):
             return JsonResponse(
                 SuccessResponse(
                     message="Project export computed successfully",
-                    data=self.format_export_payload(compact_data, payload_format),
+                    data=format_export_payload(compact_data, payload_format),
                 ).model_dump(),
             )
-
-    @staticmethod
-    def format_export_payload(
-        data: ExportPayload | Mapping[str, ExportJsonValue],
-        payload_format: PayloadFormat,
-    ) -> dict[str, ExportJsonValue]:
-        if isinstance(data, BaseModel):
-            model = data
-        elif data.get("format") == COMPACT_EXPORT_FORMAT:
-            model = CompactProjectExportPayload.model_validate(data)
-        else:
-            model = ProjectExportPayload.model_validate(data)
-
-        if isinstance(model, CompactProjectExportPayload):
-            if payload_format == "compact":
-                return cast(dict[str, ExportJsonValue], model.model_dump(mode="json"))
-            return cast(
-                dict[str, ExportJsonValue],
-                expand_compact_export_payload(model).model_dump(mode="json"),
-            )
-
-        if payload_format == "compact":
-            return cast(
-                dict[str, ExportJsonValue],
-                compact_export_payload(model).model_dump(mode="json"),
-            )
-        return cast(dict[str, ExportJsonValue], model.model_dump(mode="json"))
 
 
 class ProjectExportChecklistView(View):

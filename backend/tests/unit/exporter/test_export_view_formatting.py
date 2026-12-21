@@ -1,4 +1,4 @@
-"""Unit tests for ``ProjectExportView.format_export_payload``.
+"""Unit tests for ``compact_payload.format_export_payload``.
 
 The response formatter accepts either a compact or an expanded payload (as a
 pydantic model *or* a plain mapping) and renders it in the requested format.
@@ -6,9 +6,8 @@ This is pure — no request, no database — so it is unit-tested directly acros
 the model/mapping x compact/expanded matrix.
 """
 
-from src.exporter.compact_payload import compact_export_payload
+from src.exporter.compact_payload import compact_export_payload, format_export_payload
 from src.exporter.schemas import ProjectExportPayload
-from src.projects.views.export import ProjectExportView
 
 _STEP = {
     "type": "move",
@@ -40,7 +39,7 @@ def _expanded_model() -> ProjectExportPayload:
 
 
 def _format(data, payload_format):
-    return ProjectExportView.format_export_payload(data, payload_format)
+    return format_export_payload(data, payload_format)
 
 
 # ---------------------------------------------------------------------------
