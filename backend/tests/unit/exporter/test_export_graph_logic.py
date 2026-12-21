@@ -675,11 +675,9 @@ def test_build_modification_steps_single_move_step() -> None:
     step = steps[0]
     assert step["type"] == "move"
     assert step["session_ids"] == ["a"]
-    # ``modifications`` is re-serialized through ExportSessionModifications, so
-    # the changed column is present and every other declared column is None.
-    assert step["modifications"]["start_time"] == {"old": 830, "new": 1000}
-    assert step["modifications"]["week"] is None
-    assert step["modifications"]["rooms"] is None
+    # ``modifications`` is re-serialized through ExportSessionModifications, which
+    # lists only the columns that changed.
+    assert step["modifications"] == {"start_time": {"old": 830, "new": 1000}}
     assert step["dependencies"] == []
     assert step["applies_to_all_weeks"] is True
     assert step["week_range"] == {

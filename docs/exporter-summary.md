@@ -16,9 +16,8 @@ The end-to-end flow is:
 1. the frontend calls `POST /api/projects/<project_id>/export/`;
 2. the backend compares `general_database.db` against `initial_database.db`;
 3. the backend computes added/removed sessions, resource conflicts, and ordered modification steps;
-4. the backend compacts the payload;
-5. the frontend requests the compact payload, expands it client-side, and renders the exporter page;
-6. the same frontend data model also powers the plain-text download.
+4. the frontend renders the exporter page from that payload;
+5. the same frontend data model also powers the plain-text download.
 
 ## Data Sources
 
@@ -36,17 +35,9 @@ The main HTTP entry point is `backend/src/projects/views/export.py`, implemented
 Its responsibilities are:
 
 - verify that the user is authenticated;
-- verify that the project exists;
-- validate the JSON request body, answering `400` when it is malformed;
-- read `payload_format` and return either compact or expanded output, defaulting to compact.
+- verify that the project exists.
 
-The frontend currently sends:
-
-```json
-{
-  "payload_format": "compact"
-}
-```
+The endpoint takes no input: the request body is ignored.
 
 The export is computed from the two databases on every request and nothing is cached on the server, so the response always reflects the current timetable.
 
@@ -227,61 +218,20 @@ Each final modification step includes:
 
 `week_range` is considered contiguous only when consecutive weeks are exactly seven days apart.
 
-## Payload Shape and Compact Transport
+## Payload Shape
 
-The canonical API schemas live in `backend/src/exporter/schemas.py`.
-
-There are two payload shapes:
-
-- `ProjectExportPayload`: the expanded, legacy frontend-facing view model;
-- `CompactProjectExportPayload`: the compact transport format used by the current request path.
-
-### Expanded payload
-
-The expanded payload contains:
+The API schemas live in `backend/src/exporter/schemas.py`. The response is a `ProjectExportPayload`, which contains:
 
 - `added_removed_sessions`;
 - `rooms_conflicts`;
 - `teacher_conflicts`;
 - `classes_conflicts`;
-- `modification_steps`.
+- `modification_steps`;
+- `checked_item_keys`.
 
-This is the easiest shape to understand, because all repeated display data is already embedded directly in each record.
+All display data is embedded directly in each record, so the frontend renders the payload as it arrives. Each step's `modifications` lists only the fields that changed.
 
-### Compact payload
-
-The compact format is implemented in `backend/src/exporter/compact_payload.py` and marked with:
-
-- `format: "compact_export_v1"`
-
-Instead of repeating room, teacher, class, subject, and session data in every conflict row and every modification step, the compact payload separates that information into entity maps:
-
-- `entities.rooms`
-- `entities.teachers`
-- `entities.classes`
-- `entities.subjects`
-- `entities.sessions`
-
-Conflicts then become compact tuples of:
-
-- resource kind;
-- resource id;
-- week;
-- recurring weeks;
-- weekday;
-- start time;
-- duration;
-- collisions;
-- session ids;
-- optional subject labels.
-
-Modification steps also become lighter because the full representative session snapshot is moved into `entities.sessions`.
-
-This compact representation reduces repeated payload size over the API.
-
-The backend can still expand compact payloads again when a caller requests `payload_format: "expanded"`.
-
-## Frontend Fetch and Data Expansion
+## Frontend Fetch
 
 The frontend exporter page lives in `frontend/src/pages/ExporterPage.tsx`.
 
@@ -290,24 +240,7 @@ The page uses:
 - `useProject()` to load project metadata for the page title and navbar;
 - `useProjectExport()` to fetch exporter data.
 
-`useProjectExport()` is defined in `frontend/src/api/hooks/useDashboard.ts`. It always requests the compact payload:
-
-```ts
-api.post(`/api/projects/${projectId}/export/`, {
-  payload_format: "compact",
-});
-```
-
-After the response arrives, the hook converts it into the expanded frontend model with `compactExportToProjectExportPayload()` from `frontend/src/utils/exporter/exportCompact.ts`.
-
-That client-side expansion:
-
-- splits compact conflicts back into room, teacher, and class arrays;
-- resolves referenced entities from the compact maps;
-- restores representative session snapshots for modification steps;
-- expands relation-change payloads for rooms, teachers, and class-subject pairs.
-
-The practical result is that the React UI can continue working with a rich, readable `ProjectExportPayload` while the network payload stays compact.
+`useProjectExport()` is defined in `frontend/src/api/hooks/useDashboard.ts`. It posts to `/api/projects/<project_id>/export/` and returns the response as a `ProjectExportPayload`, typed in `frontend/src/types/exporter.ts`.
 
 ## Frontend Rendering Flow
 
@@ -475,22 +408,18 @@ The graph algorithm only loads resource occupancy for relevant nodes, which keep
 
 Recurring sessions are grouped by original block and shared modifications, with explicit week metadata. This makes the report read more like timetable operations and less like raw row diffs.
 
-### Compact transport
-
-The compact payload avoids repeated transport of room, teacher, class, subject, and session display data. The frontend expands it back into a richer model for rendering.
-
 ## Supporting Files
 
 Beyond the main request/response and UI files, a few supporting files are relevant to understanding or testing the exporter:
 
 - `backend/src/exporter/export_graph_loaders.py`: loads snapshots and scoped occupancy for graph construction;
 - `backend/src/exporter/export_graph_types.py`: shared typed structures for placements, resource movements, and graph nodes;
-- `frontend/src/types/exporter.ts`: frontend type definitions for expanded and compact payloads;
+- `frontend/src/types/exporter.ts`: frontend type definitions for the export payload;
 - `frontend/src/utils/exporter/conflicts.ts`: conflict lookups and anchor generation;
 - `frontend/src/utils/exporter/modificationPlan.ts`: exchange clustering and dependency label mapping;
 - `frontend/src/utils/exporter/dashboardNavigation.ts`: detail-page helpers for conflict highlighting.
 
-There are also exporter-focused tests in both backend and frontend utility files, including tests around compact expansion, conflict navigation helpers, modification-plan grouping, and plain-text generation.
+There are also exporter-focused tests in both backend and frontend utility files, including tests around conflict navigation helpers, modification-plan grouping, and plain-text generation.
 
 ## Current Scope and Limitations
 
@@ -503,8 +432,8 @@ The exporter is already a full end-to-end feature, but its scope is still bounde
 
 ## Conclusion
 
-From a backend perspective, the exporter is a pipeline that compares two timetable databases, detects conflicts, builds a dependency-aware change graph, groups recurring modifications, and returns a compact representation.
+From a backend perspective, the exporter is a pipeline that compares two timetable databases, detects conflicts, builds a dependency-aware change graph, and groups recurring modifications.
 
-From a frontend perspective, it is a page that fetches the compact export, expands it into a rich view model, renders summaries, conflicts, and modification steps, preserves navigation state while the user investigates timetable details, and produces a downloadable plain-text report from the same data.
+From a frontend perspective, it is a page that fetches the export, renders summaries, conflicts, and modification steps, preserves navigation state while the user investigates timetable details, and produces a downloadable plain-text report from the same data.
 
 Taken together, the exporter is the project's explanation layer for timetable edits: it translates low-level database differences into an ordered, inspectable, report-ready description of schedule change.

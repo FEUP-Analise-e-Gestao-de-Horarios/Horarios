@@ -4,12 +4,17 @@ from datetime import date
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+)
 
 type ExportPrimitive = str | int | float | bool | date | UUID | None
 type ExportJsonValue = ExportPrimitive | list[ExportJsonValue] | dict[str, ExportJsonValue]
-type PayloadFormat = Literal["compact", "expanded"]
-type CompactExportConflictKind = Literal["room", "teacher", "class"]
 
 
 def stringify_export_value(value: ExportPrimitive) -> str:
@@ -88,6 +93,14 @@ class ExportSessionModifications(BaseModel):
     rooms: ExportAddedRemovedRecords[ExportRoomRelationChange] | None = None
     teachers: ExportAddedRemovedRecords[ExportTeacherRelationChange] | None = None
     class_subjects: ExportAddedRemovedRecords[ExportClassSubjectRelationChange] | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_unchanged_fields(
+        self,
+        handler: SerializerFunctionWrapHandler,
+    ) -> dict[str, ExportJsonValue]:
+        """List only the fields that changed, instead of a null for each one that did not."""
+        return {field: change for field, change in handler(self).items() if change is not None}
 
 
 class ExportTeacherSnapshot(BaseModel):
@@ -208,7 +221,7 @@ class ExportClassConflict(ExportConflictBase):
 
 
 class ProjectExportPayload(BaseModel):
-    """Legacy expanded exporter payload consumed by existing frontend views."""
+    """Exporter payload returned by the export endpoint."""
 
     added_removed_sessions: ExportAddedRemovedRecords[ExportSessionRecord]
     rooms_conflicts: list[ExportRoomConflict] = Field(default_factory=list)
@@ -216,73 +229,3 @@ class ProjectExportPayload(BaseModel):
     classes_conflicts: list[ExportClassConflict] = Field(default_factory=list)
     modification_steps: list[ExportModificationStep] = Field(default_factory=list)
     checked_item_keys: list[ExportString] = Field(default_factory=list)
-
-
-class CompactExportEntities(BaseModel):
-    """Normalized entity maps referenced by compact conflicts and steps."""
-
-    rooms: dict[str, dict[str, ExportJsonValue]] = Field(default_factory=dict)
-    teachers: dict[str, dict[str, ExportJsonValue]] = Field(default_factory=dict)
-    classes: dict[str, dict[str, ExportJsonValue]] = Field(default_factory=dict)
-    subjects: dict[str, dict[str, ExportJsonValue]] = Field(default_factory=dict)
-    sessions: dict[str, ExportSessionSnapshot] = Field(default_factory=dict)
-
-
-type LegacyCompactExportConflict = tuple[
-    CompactExportConflictKind,
-    ExportString,
-    ExportString,
-    list[ExportString] | None,
-    ExportString,
-    int,
-    int,
-    int,
-    list[str],
-]
-
-type CompactExportConflict = (
-    tuple[
-        CompactExportConflictKind,
-        ExportString,
-        ExportString,
-        list[ExportString] | None,
-        ExportString,
-        int,
-        int,
-        int,
-        list[str],
-        list[ExportString],
-    ]
-    | LegacyCompactExportConflict
-)
-
-
-class CompactExportModificationStep(BaseModel):
-    """Compact modification step with session data moved into entity maps."""
-
-    model_config = ConfigDict(extra="allow")
-
-    __pydantic_extra__: dict[str, ExportJsonValue] = Field(init=False)
-
-    type: Literal["move", "exchange"]
-    original_block_id: ExportString
-    session_ids: list[ExportString]
-    weeks: list[ExportString]
-    week_range: ExportWeekRange
-    applies_to_all_weeks: bool | None = None
-    modifications: dict[str, ExportJsonValue] = Field(default_factory=dict)
-    dependencies: list[ExportString]
-
-
-class CompactProjectExportPayload(BaseModel):
-    """Canonical compact exporter payload stored in cache and sent on request."""
-
-    format: Literal["compact_export_v1"]
-    entities: CompactExportEntities
-    added_removed_sessions: ExportAddedRemovedRecords[ExportSessionRecord]
-    conflicts: list[CompactExportConflict] = Field(default_factory=list)
-    modification_steps: list[CompactExportModificationStep] = Field(default_factory=list)
-    checked_item_keys: list[ExportString] = Field(default_factory=list)
-
-
-type ExportPayload = ProjectExportPayload | CompactProjectExportPayload

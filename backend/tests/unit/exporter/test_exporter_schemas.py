@@ -2,8 +2,8 @@
 
 The exporter's pydantic models double as its wire contract and its coercion
 layer: ids/dates coerce to strings, optional strings preserve ``None``, the
-snapshot/modification models accept extra keys, and the step ``type`` and
-compact ``format`` are constrained literals. These tests pin that behavior.
+snapshot/modification models accept extra keys, and the step ``type`` is a
+constrained literal. These tests pin that behavior.
 """
 
 import datetime
@@ -13,7 +13,6 @@ from pydantic import ValidationError
 from pytest import mark, raises
 
 from src.exporter.schemas import (
-    CompactProjectExportPayload,
     ExportClassConflict,
     ExportColumnChange,
     ExportModificationStep,
@@ -161,10 +160,25 @@ def test_teacher_snapshot_requires_number() -> None:
 
 def test_modifications_default_all_declared_fields_to_none() -> None:
     modifications = ExportSessionModifications()
-    dumped = modifications.model_dump()
-    assert dumped["start_time"] is None
-    assert dumped["rooms"] is None
-    assert dumped["class_subjects"] is None
+    assert modifications.start_time is None
+    assert modifications.rooms is None
+    assert modifications.class_subjects is None
+
+
+def test_modifications_serialize_only_the_fields_that_changed() -> None:
+    modifications = ExportSessionModifications.model_validate(
+        {"start_time": {"old": 830, "new": 1000}},
+    )
+    assert modifications.model_dump() == {"start_time": {"old": 830, "new": 1000}}
+    assert ExportSessionModifications().model_dump() == {}
+
+
+def test_modifications_keep_null_values_inside_a_change() -> None:
+    # A column going to or from "no value" is a real change, not an unchanged field.
+    modifications = ExportSessionModifications.model_validate(
+        {"type": {"old": None, "new": "TP"}},
+    )
+    assert modifications.model_dump(mode="json") == {"type": {"old": None, "new": "TP"}}
 
 
 def test_modifications_allow_extra_columns() -> None:
@@ -295,38 +309,4 @@ def test_project_export_payload_defaults_conflict_and_step_lists() -> None:
     assert payload.rooms_conflicts == []
     assert payload.teacher_conflicts == []
     assert payload.classes_conflicts == []
-    assert payload.modification_steps == []
-
-
-def test_compact_payload_requires_exact_format_literal() -> None:
-    valid = CompactProjectExportPayload.model_validate(
-        {
-            "format": "compact_export_v1",
-            "entities": {},
-            "added_removed_sessions": {"added": [], "removed": []},
-        },
-    )
-    assert valid.format == "compact_export_v1"
-
-    with raises(ValidationError):
-        CompactProjectExportPayload.model_validate(
-            {
-                "format": "compact_export_v2",
-                "entities": {},
-                "added_removed_sessions": {"added": [], "removed": []},
-            },
-        )
-
-
-def test_compact_payload_defaults_entity_maps() -> None:
-    payload = CompactProjectExportPayload.model_validate(
-        {
-            "format": "compact_export_v1",
-            "entities": {},
-            "added_removed_sessions": {"added": [], "removed": []},
-        },
-    )
-    assert payload.entities.rooms == {}
-    assert payload.entities.sessions == {}
-    assert payload.conflicts == []
     assert payload.modification_steps == []

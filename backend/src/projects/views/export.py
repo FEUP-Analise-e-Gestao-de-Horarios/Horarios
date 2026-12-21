@@ -6,7 +6,6 @@ from django.views import View
 from src.core.decorators import require_auth, require_project
 from src.core.schemas import SuccessResponse
 from src.core.validation import validate_query_params, validate_request_body
-from src.exporter.compact_payload import compact_export_payload, format_export_payload
 from src.exporter.export_graph import ExportGraph
 from src.exporter.schemas import ProjectExportPayload
 from src.projects.projects_db.dao import (
@@ -20,7 +19,6 @@ from src.projects.projects_db.paths import general_db, initial_db
 from src.projects.projects_db.registry import get_session as get_project_session
 from src.projects.views.schemas.export import (
     ExportChecklistResponse,
-    ExportRequest,
     ExportSessionContextQueryParams,
     ExportSessionContextResource,
     ExportSessionContextResponse,
@@ -37,12 +35,6 @@ class ProjectExportView(View):
     @require_auth
     @require_project
     def post(self, request: HttpRequest, project_id: int) -> HttpResponse:
-        # Every field has a default, so a request without a body is valid.
-        validated, err = validate_request_body(ExportRequest, request.body or b"{}")
-        if err is not None:
-            return err
-        assert validated is not None
-
         with get_project_session(general_db(project_id)) as db_session:
             session_dao = SessionDAO(db_session)
 
@@ -71,10 +63,7 @@ class ProjectExportView(View):
             return JsonResponse(
                 SuccessResponse(
                     message="Project export computed successfully",
-                    data=format_export_payload(
-                        compact_export_payload(data),
-                        validated.payload_format,
-                    ),
+                    data=data,
                 ).model_dump(),
             )
 

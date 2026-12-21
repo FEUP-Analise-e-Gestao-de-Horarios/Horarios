@@ -5,14 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from src.exporter.schemas import PayloadFormat
 from src.projects.views.schemas.shared import RedBlockBase
 from src.projects.views.schemas.week_blocks import WeekBlock
-
-
-# -- Export ------------------------------------------------------------
-class ExportRequest(BaseModel):
-    payload_format: PayloadFormat = "compact"
 
 
 # -- Checklist ---------------------------------------------------------

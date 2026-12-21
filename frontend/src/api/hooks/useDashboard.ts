@@ -2,8 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import { queryKeys } from "@/api/queryKeys";
 import type { ApiResponse } from "@/types/api";
-import type { ProjectExportApiPayload, ProjectExportPayload } from "@/types/exporter";
-import { compactExportToProjectExportPayload } from "@/utils/exporter/exportCompact";
+import type { ProjectExportPayload } from "@/types/exporter";
 
 export { useProject } from "./project/project";
 
@@ -17,11 +16,11 @@ export function useProjectExport(
   return useQuery({
     queryKey: queryKeys.projects.export(projectId),
     queryFn: async (): Promise<ProjectExportPayload> => {
-      const response = await api.post<ApiResponse<ProjectExportApiPayload>>(
+      const response = await api.post<ApiResponse<ProjectExportPayload>>(
         `/api/projects/${projectId}/export/`,
-        { payload_format: "compact" },
+        {},
       );
-      return compactExportToProjectExportPayload(response.data);
+      return response.data;
     },
     enabled: !!projectId && enabled,
     refetchOnWindowFocus: false,

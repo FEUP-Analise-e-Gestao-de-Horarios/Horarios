@@ -13,7 +13,7 @@ tests/
   factories.py           # make_* row builders for the per-project SQLAlchemy DB
   unit/                  # fast, pure-logic tests — no DB, no HTTP
     ingestion/           # scraper + HTML parser tests (built HTML, no network)
-    exporter/            # exporter graph/compact/schemas logic
+    exporter/            # exporter graph and schemas logic
   integration/           # real HTTP requests through the Django test client
     conftest.py          # export_dbs fixture (initial + general project DBs)
     _export_seed.py      # fixed-id reference data + session seeding for the exporter
@@ -29,7 +29,7 @@ tests/
   tests swap in a fake `requests.Session`.
 - **Exporter unit** tests (`unit/exporter/`) cover `src.exporter` as pure logic:
   the graph utilities/types, the `ExportGraph` algorithm (built via `__new__`),
-  the compact⇄expanded payload round-trip and the pydantic schemas.
+  and the pydantic schemas.
 - **Integration** tests drive endpoints end to end via the Django test client,
   backed by a real, seeded, per-project SQLite file. Example:
   `integration/test_smoke_endpoint.py`. `integration/test_ingestion_manager.py`

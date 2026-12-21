@@ -1,5 +1,4 @@
 import datetime
-import json
 import tempfile
 import uuid
 from http import HTTPStatus
@@ -11,7 +10,6 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from sqlalchemy import func, select
 
-from src.exporter.compact_payload import COMPACT_EXPORT_FORMAT, expand_compact_export_payload
 from src.projects.models import Project
 from src.projects.projects_db.models import (
     Class,
@@ -172,27 +170,6 @@ class SessionDeletionEndpointTests(TestCase):
             9,
         )
 
-    def test_export_endpoint_supports_compact_payload_format(self) -> None:
-        expanded_response = self.client.post(
-            f"/api/projects/{self.project.pk}/export/",
-            data=json.dumps({"payload_format": "expanded"}),
-            content_type="application/json",
-        )
-        compact_response = self.client.post(
-            f"/api/projects/{self.project.pk}/export/",
-            data=json.dumps({"payload_format": "compact"}),
-            content_type="application/json",
-        )
-
-        self.assertEqual(expanded_response.status_code, HTTPStatus.OK)
-        self.assertEqual(compact_response.status_code, HTTPStatus.OK)
-        compact_payload = compact_response.json()["data"]
-        self.assertEqual(compact_payload["format"], COMPACT_EXPORT_FORMAT)
-        self.assertEqual(
-            expand_compact_export_payload(compact_payload).model_dump(mode="json"),
-            expanded_response.json()["data"],
-        )
-
     def test_export_endpoint_includes_class_conflict_subject_labels(self) -> None:
         with get_project_session(general_db(self.project.pk)) as db_session:
             existing_session = db_session.get(Session, self.session_id)
@@ -221,7 +198,6 @@ class SessionDeletionEndpointTests(TestCase):
 
         response = self.client.post(
             f"/api/projects/{self.project.pk}/export/",
-            data=json.dumps({"payload_format": "expanded"}),
             content_type="application/json",
         )
 

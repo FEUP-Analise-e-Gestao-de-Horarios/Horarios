@@ -200,7 +200,7 @@ def test_several_ids_per_kind_are_returned_in_request_order(
 def test_ids_without_hyphens_are_accepted(auth_client: Client, export_dbs) -> None:
     _seed(export_dbs)
 
-    # The export payload carries ids in this compact form.
+    # The export payload carries ids without hyphens.
     response = _get(auth_client, export_dbs.project_id, change="added", room_ids=[ROOM_B.hex])
 
     assert response.status_code == 200
