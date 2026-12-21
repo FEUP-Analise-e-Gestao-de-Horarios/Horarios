@@ -390,18 +390,42 @@ def test_topological_sort_by_classes_raises_on_cycle() -> None:
         graph.topological_sort_by_classes(cyclic)
 
 
-def test_class_priority_key_prefers_class_overlap_then_stable_order() -> None:
+def test_topological_sort_by_classes_prefers_class_overlap_then_stable_order() -> None:
     graph = make_graph(
-        sessions_by_change_key={"A": {"classes": ["X", "Y"]}, "B": {"classes": ["Z"]}},
+        sessions_by_change_key={
+            "A": {"classes": ["X"]},
+            "B": {"classes": ["Y"]},
+            "C": {"classes": ["X"]},
+            "D": {"classes": ["Z"]},
+        },
     )
+    independent = nx.DiGraph()
+    for node, member in enumerate("ABCD"):
+        independent.add_node(node, members={member})
 
-    overlap_key = graph.class_priority_key({"A"}, {"X"})
-    no_overlap_key = graph.class_priority_key({"B"}, {"X"})
+    order = graph.topological_sort_by_classes(independent)
 
-    # More overlap sorts first (negative overlap count).
-    assert overlap_key[0] == -1
-    assert no_overlap_key[0] == 0
-    assert overlap_key < no_overlap_key
+    # Nothing depends on anything, so every group is ready from the start. A
+    # comes first (lowest class, then lowest id); C follows because it shares
+    # class X with A; B and D share nothing with C, so they fall back to class order.
+    assert order == [0, 2, 1, 3]
+
+
+def test_topological_sort_by_classes_keeps_dependencies_ahead_of_class_overlap() -> None:
+    graph = make_graph(
+        sessions_by_change_key={
+            "A": {"classes": ["X"]},
+            "B": {"classes": ["Y"]},
+            "C": {"classes": ["X"]},
+        },
+    )
+    chained = nx.DiGraph()
+    for node, member in enumerate("ABC"):
+        chained.add_node(node, members={member})
+    # C can only be emitted after B, even though it shares class X with A.
+    chained.add_edge(1, 2)
+
+    assert graph.topological_sort_by_classes(chained) == [0, 1, 2]
 
 
 # ---------------------------------------------------------------------------

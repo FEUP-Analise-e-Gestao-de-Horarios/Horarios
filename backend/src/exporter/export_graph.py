@@ -683,18 +683,28 @@ class ExportGraph:
         ordered = []
         previous_classes: set[str] = set()
 
+        # A group's classes and session ids never change, so work them out once.
+        # Only its overlap with the previously emitted group differs between steps.
+        group_classes: dict[int, tuple[str, ...]] = {}
+        group_session_ids: dict[int, tuple[str, ...]] = {}
+        for component, members in condensed_graph.nodes(data="members"):
+            group_classes[component] = self.get_group_classes(members)
+            group_session_ids[component] = tuple(sorted(str(session_id) for session_id in members))
+
+        def priority_key(component: int) -> tuple[int, tuple[str, ...], tuple[str, ...]]:
+            """Prefer class continuity, then a stable order by class codes and ids."""
+            classes = group_classes[component]
+            return (
+                -len(previous_classes.intersection(classes)),
+                classes,
+                group_session_ids[component],
+            )
+
         while ready:
-            ready.sort(
-                key=lambda component: self.class_priority_key(
-                    condensed_graph.nodes[component]["members"],
-                    previous_classes,
-                ),
-            )
-            component = ready.pop(0)
+            component = min(ready, key=priority_key)
+            ready.remove(component)
             ordered.append(component)
-            previous_classes = set(
-                self.get_group_classes(condensed_graph.nodes[component]["members"]),
-            )
+            previous_classes = set(group_classes[component])
 
             for successor in condensed_graph.successors(component):
                 in_degrees[successor] -= 1
@@ -705,21 +715,6 @@ class ExportGraph:
             raise nx.NetworkXUnfeasible("Dependency graph contains a cycle.")
 
         return ordered
-
-    def class_priority_key(
-        self,
-        group: set[SessionId],
-        previous_classes: set[str],
-    ) -> tuple[int, tuple[str, ...], tuple[str, ...]]:
-        """Return a stable sort key that prefers class continuity."""
-        group_classes = self.get_group_classes(group)
-        class_overlap = len(previous_classes.intersection(group_classes))
-
-        return (
-            -class_overlap,
-            group_classes,
-            tuple(sorted(str(session_id) for session_id in group)),
-        )
 
     def build_graph(self) -> dict[str, nx.DiGraph]:
         """Build resource graphs and cache the resulting change dependency graph.
