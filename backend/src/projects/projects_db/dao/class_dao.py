@@ -8,7 +8,6 @@ from src.projects.projects_db.dao.base_dao import BaseDAO
 from src.projects.projects_db.dao.conflict_resource_dao import (
     ConflictResourceColumn,
     ConflictResourceDAO,
-    ConflictResourceJoin,
     ConflictResourceSpec,
 )
 from src.projects.projects_db.models import (
@@ -16,7 +15,6 @@ from src.projects.projects_db.models import (
     SessionClassSubject,
 )
 from src.projects.projects_db.models._secondary_tables import session_teachers
-from src.projects.projects_db.models.session import Session
 from src.projects.projects_db.schemas.class_ import ClassConflict, ClassStats
 
 
@@ -147,16 +145,9 @@ class ClassDAO(BaseDAO[Class]):
                 model=Class,
                 id_column=ConflictResourceColumn("class_id", Class.id),
                 identifying_columns=(ConflictResourceColumn("class_code", Class.code),),
-                joins=(
-                    ConflictResourceJoin(
-                        SessionClassSubject,
-                        SessionClassSubject.class_id == Class.id,
-                    ),
-                    ConflictResourceJoin(
-                        Session,
-                        Session.id == SessionClassSubject.session_id,
-                    ),
-                ),
+                link=SessionClassSubject,
+                link_resource_column=SessionClassSubject.class_id,
+                link_session_column=SessionClassSubject.session_id,
             ),
         )
 

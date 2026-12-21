@@ -5,13 +5,11 @@ from src.projects.projects_db.dao.base_dao import BaseDAO
 from src.projects.projects_db.dao.conflict_resource_dao import (
     ConflictResourceColumn,
     ConflictResourceDAO,
-    ConflictResourceJoin,
     ConflictResourceSpec,
 )
 from src.projects.projects_db.models._secondary_tables import session_rooms
 from src.projects.projects_db.models.room import Room
 from src.projects.projects_db.models.room_red_block import RoomRedBlock
-from src.projects.projects_db.models.session import Session as SessionModel
 from src.projects.projects_db.schemas.room import RoomConflict, RoomStats
 
 
@@ -99,16 +97,9 @@ class RoomDAO(BaseDAO[Room]):
                 model=Room,
                 id_column=ConflictResourceColumn("room_id", Room.id),
                 identifying_columns=(ConflictResourceColumn("room_name", Room.name),),
-                joins=(
-                    ConflictResourceJoin(
-                        session_rooms,
-                        session_rooms.c.room_id == Room.id,
-                    ),
-                    ConflictResourceJoin(
-                        SessionModel,
-                        SessionModel.id == session_rooms.c.session_id,
-                    ),
-                ),
+                link=session_rooms,
+                link_resource_column=session_rooms.c.room_id,
+                link_session_column=session_rooms.c.session_id,
             ),
         )
 

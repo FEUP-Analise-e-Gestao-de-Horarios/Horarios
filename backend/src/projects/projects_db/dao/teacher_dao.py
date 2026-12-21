@@ -4,7 +4,6 @@ from src.projects.projects_db.dao.base_dao import BaseDAO
 from src.projects.projects_db.dao.conflict_resource_dao import (
     ConflictResourceColumn,
     ConflictResourceDAO,
-    ConflictResourceJoin,
     ConflictResourceSpec,
 )
 from src.projects.projects_db.models._secondary_tables import session_teachers
@@ -105,16 +104,9 @@ class TeacherDAO(BaseDAO[Teacher]):
                     ConflictResourceColumn("teacher_acronym", Teacher.acronym),
                     ConflictResourceColumn("teacher_name", Teacher.name),
                 ),
-                joins=(
-                    ConflictResourceJoin(
-                        session_teachers,
-                        session_teachers.c.teacher_id == Teacher.id,
-                    ),
-                    ConflictResourceJoin(
-                        Session,
-                        Session.id == session_teachers.c.session_id,
-                    ),
-                ),
+                link=session_teachers,
+                link_resource_column=session_teachers.c.teacher_id,
+                link_session_column=session_teachers.c.session_id,
             ),
         )
 

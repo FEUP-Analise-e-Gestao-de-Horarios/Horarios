@@ -3,7 +3,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import cast
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from src.projects.projects_db.models.session import Session as SessionModel
@@ -20,21 +20,19 @@ class ConflictResourceColumn:
 
 
 @dataclass(frozen=True)
-class ConflictResourceJoin:
-    """A join needed to reach sessions or enrich resource identification."""
-
-    target: object
-    onclause: object
-
-
-@dataclass(frozen=True)
 class ConflictResourceSpec:
-    """Configuration for conflict detection on a resource linked to sessions."""
+    """Configuration for conflict detection on a resource linked to sessions.
+
+    ``link`` is the table that ties the resource to sessions, and the two link
+    columns are its references to the resource and to the session.
+    """
 
     model: object
     id_column: ConflictResourceColumn
     identifying_columns: Sequence[ConflictResourceColumn]
-    joins: Sequence[ConflictResourceJoin]
+    link: object
+    link_resource_column: object
+    link_session_column: object
 
 
 class ConflictResourceDAO:
@@ -246,6 +244,46 @@ class ConflictResourceDAO:
 
         return conflicts
 
+    def _get_overlapping_days(
+        self,
+        spec: ConflictResourceSpec,
+    ) -> set[tuple[object, object, object]]:
+        """Return the (resource id, week, weekday) combinations that hold an overlap.
+
+        SQLite walks each resource's sessions for a day in start order, keeping
+        the latest end time seen so far: a session that starts before it overlaps
+        an earlier one. Comparing with the latest end, not just the previous
+        session, catches a long session that overlaps several later ones.
+
+        Only the days where that happens are returned, so the rest of the
+        timetable never has to be loaded.
+        """
+        start_min = (SessionModel.start_time // 100) * 60 + SessionModel.start_time % 100
+        latest_end = func.max(start_min + SessionModel.duration * 30).over(
+            partition_by=(spec.link_resource_column, SessionModel.week, SessionModel.weekday),
+            order_by=SessionModel.start_time,
+            rows=(None, -1),
+        )
+        slots = (
+            select(
+                spec.link_resource_column.label("resource_id"),
+                SessionModel.week,
+                SessionModel.weekday,
+                start_min.label("start_min"),
+                latest_end.label("latest_end"),
+            )
+            .select_from(spec.link)
+            .join(SessionModel, SessionModel.id == spec.link_session_column)
+            .subquery()
+        )
+        stmt = (
+            select(slots.c.resource_id, slots.c.week, slots.c.weekday)
+            .where(slots.c.start_min < slots.c.latest_end)
+            .distinct()
+        )
+
+        return {tuple(row) for row in self.session.execute(stmt).all()}
+
     def get_conflicting_slots(
         self,
         spec: ConflictResourceSpec,
@@ -253,19 +291,32 @@ class ConflictResourceDAO:
         """Return overlapping resource allocations grouped into conflict windows."""
         identity_columns = (spec.id_column, *spec.identifying_columns)
 
-        stmt = select(
-            *(column.column.label(column.alias) for column in identity_columns),
-            SessionModel.id.label("session_id"),
-            SessionModel.week,
-            SessionModel.weekday,
-            SessionModel.start_time,
-            SessionModel.duration,
-        ).select_from(spec.model)
+        overlapping_days = self._get_overlapping_days(spec)
+        if not overlapping_days:
+            return []
 
-        for join in spec.joins:
-            stmt = stmt.join(join.target, join.onclause)
-
-        rows = self.session.execute(stmt).all()
+        stmt = (
+            select(
+                *(column.column.label(column.alias) for column in identity_columns),
+                SessionModel.id.label("session_id"),
+                SessionModel.week,
+                SessionModel.weekday,
+                SessionModel.start_time,
+                SessionModel.duration,
+            )
+            .select_from(spec.model)
+            .join(spec.link, spec.link_resource_column == spec.id_column.column)
+            .join(SessionModel, SessionModel.id == spec.link_session_column)
+            .where(
+                spec.id_column.column.in_({resource_id for resource_id, _, _ in overlapping_days}),
+            )
+        )
+        # The query narrows by resource; keep only the days that hold an overlap.
+        rows = [
+            row
+            for row in self.session.execute(stmt).all()
+            if (row._mapping[spec.id_column.alias], row.week, row.weekday) in overlapping_days
+        ]
 
         conflicts = self._cluster_overlaps(rows, identity_columns)
         return self._add_subject_labels(
