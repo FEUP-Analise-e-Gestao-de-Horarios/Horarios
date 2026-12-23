@@ -2,7 +2,7 @@ from unittest import TestCase
 
 import networkx as nx
 
-from src.exporter.export_graph import ExportGraph
+from src.exporter.graph import ExportGraph
 
 
 class ExportGraphExchangeClassificationTests(TestCase):

@@ -1,4 +1,4 @@
-"""Unit tests for :mod:`src.exporter.export_graph_types`.
+"""Unit tests for :mod:`src.exporter.graph_types`.
 
 The frozen dataclasses that model a session's movement through the resource
 graph. The subtle piece is :meth:`ResourceMovement.pairs`, which decides which
@@ -10,7 +10,7 @@ import datetime
 
 from pytest import mark
 
-from src.exporter.export_graph_types import (
+from src.exporter.graph_types import (
     RESOURCE_SPECS,
     ResourceMovement,
     ResourceSpec,

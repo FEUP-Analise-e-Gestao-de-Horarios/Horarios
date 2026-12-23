@@ -9,7 +9,7 @@ end to end — everything except the HTTP layer, which ``test_export_endpoint.py
 covers.
 """
 
-from src.exporter.export_graph import ExportGraph
+from src.exporter.graph import ExportGraph
 from src.projects.projects_db.dao.database_diff_dao import DatabaseDiffDAO
 from src.projects.projects_db.dao.session_dao import SessionDAO
 from src.projects.projects_db.paths import general_db, initial_db

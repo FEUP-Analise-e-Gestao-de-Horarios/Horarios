@@ -6,7 +6,7 @@ from django.views import View
 from src.core.decorators import require_auth, require_project
 from src.core.schemas import SuccessResponse
 from src.core.validation import validate_query_params, validate_request_body
-from src.exporter.export_graph import ExportGraph
+from src.exporter.graph import ExportGraph
 from src.exporter.schemas import ProjectExportPayload
 from src.projects.projects_db.dao import (
     ClassDAO,

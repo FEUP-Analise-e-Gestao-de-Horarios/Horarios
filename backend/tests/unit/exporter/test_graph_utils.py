@@ -1,4 +1,4 @@
-"""Unit tests for :mod:`src.exporter.export_graph_utils`.
+"""Unit tests for :mod:`src.exporter.graph_utils`.
 
 Pure helpers, no database or HTTP. These functions are the shared primitives
 the whole exporter graph is built on:
@@ -12,7 +12,7 @@ import datetime
 
 from pytest import mark
 
-from src.exporter.export_graph_utils import (
+from src.exporter.graph_utils import (
     convert_to_minutes,
     get_time_slots,
     parse_week_date,

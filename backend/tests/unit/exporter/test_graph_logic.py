@@ -1,4 +1,4 @@
-"""Unit tests for :class:`src.exporter.export_graph.ExportGraph` pure logic.
+"""Unit tests for :class:`src.exporter.graph.ExportGraph` pure logic.
 
 These exercise the graph algorithm without a database by constructing an
 ``ExportGraph`` via ``__new__`` and setting only the attributes each method
@@ -12,8 +12,8 @@ import datetime
 import networkx as nx
 from pytest import mark
 
-from src.exporter.export_graph import ExportGraph
-from src.exporter.export_graph_types import (
+from src.exporter.graph import ExportGraph
+from src.exporter.graph_types import (
     ResourceMovement,
     ResourceSpec,
     TimeMovement,

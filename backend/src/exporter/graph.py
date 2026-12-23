@@ -10,7 +10,7 @@ from uuid import UUID
 import networkx as nx
 from sqlalchemy.orm import Session as DBSession
 
-from src.exporter.export_graph_types import (
+from src.exporter.graph_types import (
     RESOURCE_SPECS,
     CondensedGraph,
     DependencyConflictMap,
@@ -25,7 +25,7 @@ from src.exporter.export_graph_types import (
     TimeMovement,
     TimePlacement,
 )
-from src.exporter.export_graph_utils import get_time_slots, parse_week_date
+from src.exporter.graph_utils import get_time_slots, parse_week_date
 from src.exporter.schemas import ExportModificationStep, ExportSessionSnapshot
 from src.projects.projects_db.dao.database_diff_dao import (
     AddedRemovedRecords,

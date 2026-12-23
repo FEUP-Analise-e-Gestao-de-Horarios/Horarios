@@ -124,7 +124,7 @@ This design is important because the exporter does not simply flag pairwise over
 
 ### 5. Modification ordering with dependency graphs
 
-The most specialized backend logic lives in `backend/src/exporter/export_graph.py`.
+The most specialized backend logic lives in `backend/src/exporter/graph.py`.
 
 Its job is not just to list changed sessions, but to answer the harder question: in what order should the user conceptually apply those changes?
 
@@ -410,7 +410,7 @@ Recurring sessions are grouped by original block and shared modifications, with 
 Beyond the main request/response and UI files, a few supporting files are relevant to understanding or testing the exporter:
 
 - `backend/src/projects/projects_db/dao/export_snapshot_dao.py`: loads session snapshots for graph construction;
-- `backend/src/exporter/export_graph_types.py`: shared typed structures for placements, resource movements, and graph nodes;
+- `backend/src/exporter/graph_types.py`: shared typed structures for placements, resource movements, and graph nodes;
 - `frontend/src/types/exporter.ts`: frontend type definitions for the export payload;
 - `frontend/src/utils/exporter/conflicts.ts`: conflict lookups and anchor generation;
 - `frontend/src/utils/exporter/modificationPlan.ts`: exchange clustering and dependency label mapping;
