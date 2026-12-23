@@ -78,6 +78,10 @@ class ExportGraph:
             {session_data["original_block_id"] for session_data in self.initial_sessions.values()},
         )
 
+    # -------------------------------------------------------------------
+    # -- Reading the changes
+    # -------------------------------------------------------------------
+
     @staticmethod
     def is_column_change(change: FieldChange) -> TypeIs[ColumnChange]:
         """Check whether a diff entry contains an ``old`` and ``new`` value."""
@@ -167,6 +171,10 @@ class ExportGraph:
             new=current_resources,
         )
 
+    # -------------------------------------------------------------------
+    # -- Dependency graph
+    # -------------------------------------------------------------------
+
     def get_current_occupancy(self) -> dict[str, ResourceOccupancy]:
         """Return the changed sessions occupying each resource slot in the current timetable.
 
@@ -240,6 +248,100 @@ class ExportGraph:
 
         return dependency_graph
 
+    def get_dependency_graph(self) -> DependencyGraph:
+        """Return the change dependency graph, building it on first use."""
+        if self.dependency_graph is None:
+            self.dependency_graph = self.build_change_dependency_graph()
+
+        return self.dependency_graph
+
+    def get_dependencies(self) -> DependencyMap:
+        """Return the direct prerequisite changes of every changed session."""
+        dependency_graph = self.get_dependency_graph()
+        return {
+            node: sorted(dependency_graph.predecessors(node)) for node in dependency_graph.nodes
+        }
+
+    def get_dependency_conflicts(self) -> DependencyConflictMap:
+        """Return the resource kinds behind each direct prerequisite of every change."""
+        dependency_graph = self.get_dependency_graph()
+        return {
+            node: {
+                dependency: sorted(dependency_graph.edges[dependency, node]["conflict_kinds"])
+                for dependency in dependency_graph.predecessors(node)
+            }
+            for node in dependency_graph.nodes
+        }
+
+    # -------------------------------------------------------------------
+    # -- Ordering
+    # -------------------------------------------------------------------
+
+    def get_session_classes(self, session_id: SessionId) -> tuple[str, ...]:
+        """Return sorted class codes for a session id."""
+        session_data = self.sessions_by_change_key.get(session_id)
+        return tuple(sorted(session_data["classes"])) if session_data else ()
+
+    def get_group_classes(self, group: set[SessionId] | list[SessionId]) -> tuple[str, ...]:
+        """Return sorted class codes touched by a group of session ids."""
+        classes: set[str] = set()
+
+        for session_id in group:
+            classes.update(self.get_session_classes(session_id))
+
+        return tuple(sorted(classes))
+
+    def sort_group_by_classes(self, group: set[SessionId]) -> list[SessionId]:
+        """Sort sessions inside one dependency group by class, then by id."""
+        return sorted(
+            group,
+            key=lambda session_id: (self.get_session_classes(session_id), session_id),
+        )
+
+    def topological_sort_by_classes(self, condensed_graph: CondensedGraph) -> list[int]:
+        """Topologically sort dependency groups while keeping classes clustered.
+
+        At each step this chooses from the currently dependency-safe groups.
+        The preferred group is the one sharing the most classes with the group
+        emitted immediately before it.
+        """
+        in_degrees = dict(condensed_graph.in_degree())
+        ready: dict[tuple[str, ...], list[tuple[tuple[str, ...], int]]] = {}
+        ordered: list[int] = []
+        previous_classes: set[str] = set()
+
+        def add_ready(component: int) -> None:
+            """Queue a dependency-safe group under its classes, ordered by session ids."""
+            members: set[SessionId] = condensed_graph.nodes[component]["members"]
+            heapq.heappush(
+                ready.setdefault(self.get_group_classes(members), []),
+                (tuple(sorted(members)), component),
+            )
+
+        def priority_key(classes: tuple[str, ...]) -> tuple[int, tuple[str, ...]]:
+            """Prefer class continuity, then a stable order by class codes."""
+            return (-len(previous_classes.intersection(classes)), classes)
+
+        for component, degree in in_degrees.items():
+            if degree == 0:
+                add_ready(component)
+
+        while ready:
+            classes = min(ready, key=priority_key)
+            _session_ids, component = heapq.heappop(ready[classes])
+            if not ready[classes]:
+                del ready[classes]
+
+            ordered.append(component)
+            previous_classes = set(classes)
+
+            for successor in condensed_graph.successors(component):
+                in_degrees[successor] -= 1
+                if in_degrees[successor] == 0:
+                    add_ready(successor)
+
+        return ordered
+
     def order_change_groups_using_graph(
         self,
     ) -> list[list[SessionId]]:
@@ -257,15 +359,6 @@ class ExportGraph:
             self.sort_group_by_classes(condensed_graph.nodes[component]["members"])
             for component in self.topological_sort_by_classes(condensed_graph)
         ]
-
-    def get_graph_ordered_modifications(self) -> list[tuple[SessionId, str]]:
-        """Return changed sessions in graph order with their export step type."""
-        ordered_modifications: list[tuple[SessionId, str]] = []
-        for dependency_group in self.order_change_groups_using_graph():
-            step_type = "exchange" if self.is_exact_time_exchange(dependency_group) else "move"
-            ordered_modifications.extend((session_id, step_type) for session_id in dependency_group)
-
-        return ordered_modifications
 
     def is_exact_time_exchange(self, dependency_group: list[SessionId]) -> bool:
         """Return whether a dependency cycle is an exact time-slot exchange."""
@@ -290,6 +383,19 @@ class ExportGraph:
     def time_placement_key(placement: TimePlacement) -> tuple[tuple[int, ...], str, str]:
         """Return a comparable key for one session's occupied time slots."""
         return (placement.time_slots, str(placement.weekday), str(placement.week))
+
+    def get_graph_ordered_modifications(self) -> list[tuple[SessionId, str]]:
+        """Return changed sessions in graph order with their export step type."""
+        ordered_modifications: list[tuple[SessionId, str]] = []
+        for dependency_group in self.order_change_groups_using_graph():
+            step_type = "exchange" if self.is_exact_time_exchange(dependency_group) else "move"
+            ordered_modifications.extend((session_id, step_type) for session_id in dependency_group)
+
+        return ordered_modifications
+
+    # -------------------------------------------------------------------
+    # -- Steps
+    # -------------------------------------------------------------------
 
     def build_modification_steps(self) -> list[ExportModificationStep]:
         """Return export-ready modification steps with dependencies and session data."""
@@ -378,6 +484,7 @@ class ExportGraph:
         session_ids: list[SessionId],
         dependency_conflicts: DependencyConflictMap,
     ) -> dict[str, list[str]]:
+        """Return the resource kinds behind each prerequisite outside the given group."""
         return {
             dependency: kinds
             for session_id in session_ids
@@ -436,93 +543,3 @@ class ExportGraph:
                 if field not in GRAPH_ONLY_FIELDS
             },
         )
-
-    def get_session_classes(self, session_id: SessionId) -> tuple[str, ...]:
-        """Return sorted class codes for a session id."""
-        session_data = self.sessions_by_change_key.get(session_id)
-        return tuple(sorted(session_data["classes"])) if session_data else ()
-
-    def get_group_classes(self, group: set[SessionId] | list[SessionId]) -> tuple[str, ...]:
-        """Return sorted class codes touched by a group of session ids."""
-        classes: set[str] = set()
-
-        for session_id in group:
-            classes.update(self.get_session_classes(session_id))
-
-        return tuple(sorted(classes))
-
-    def sort_group_by_classes(self, group: set[SessionId]) -> list[SessionId]:
-        """Sort sessions inside one dependency group by class, then by id."""
-        return sorted(
-            group,
-            key=lambda session_id: (self.get_session_classes(session_id), session_id),
-        )
-
-    def topological_sort_by_classes(self, condensed_graph: CondensedGraph) -> list[int]:
-        """Topologically sort dependency groups while keeping classes clustered.
-
-        At each step this chooses from the currently dependency-safe groups.
-        The preferred group is the one sharing the most classes with the group
-        emitted immediately before it.
-        """
-        in_degrees = dict(condensed_graph.in_degree())
-        ready: dict[tuple[str, ...], list[tuple[tuple[str, ...], int]]] = {}
-        ordered: list[int] = []
-        previous_classes: set[str] = set()
-
-        def add_ready(component: int) -> None:
-            """Queue a dependency-safe group under its classes, ordered by session ids."""
-            members: set[SessionId] = condensed_graph.nodes[component]["members"]
-            heapq.heappush(
-                ready.setdefault(self.get_group_classes(members), []),
-                (tuple(sorted(members)), component),
-            )
-
-        def priority_key(classes: tuple[str, ...]) -> tuple[int, tuple[str, ...]]:
-            """Prefer class continuity, then a stable order by class codes."""
-            return (-len(previous_classes.intersection(classes)), classes)
-
-        for component, degree in in_degrees.items():
-            if degree == 0:
-                add_ready(component)
-
-        while ready:
-            classes = min(ready, key=priority_key)
-            _session_ids, component = heapq.heappop(ready[classes])
-            if not ready[classes]:
-                del ready[classes]
-
-            ordered.append(component)
-            previous_classes = set(classes)
-
-            for successor in condensed_graph.successors(component):
-                in_degrees[successor] -= 1
-                if in_degrees[successor] == 0:
-                    add_ready(successor)
-
-        return ordered
-
-    def get_dependency_graph(self) -> DependencyGraph:
-        """Return the change dependency graph, building it on first use."""
-        if self.dependency_graph is None:
-            self.dependency_graph = self.build_change_dependency_graph()
-
-        return self.dependency_graph
-
-    def get_dependencies(self) -> DependencyMap:
-        """Return the direct prerequisite changes of every changed session."""
-        dependency_graph = self.get_dependency_graph()
-        return {
-            node: sorted(dependency_graph.predecessors(node)) for node in dependency_graph.nodes
-        }
-
-    def get_dependency_conflicts(self) -> DependencyConflictMap:
-        """Return the resource kinds behind each direct prerequisite of every change."""
-        dependency_graph = self.get_dependency_graph()
-        return {
-            node: {
-                dependency: sorted(dependency_graph.edges[dependency, node]["conflict_kinds"])
-                for dependency in dependency_graph.predecessors(node)
-            }
-            for node in dependency_graph.nodes
-        }
