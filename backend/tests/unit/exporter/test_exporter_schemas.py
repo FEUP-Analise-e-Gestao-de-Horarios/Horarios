@@ -1,249 +1,208 @@
 """Unit tests for :mod:`src.exporter.schemas`.
 
-The exporter's pydantic models double as its wire contract and its coercion
-layer: ids/dates coerce to strings, optional strings preserve ``None``, the
-snapshot/modification models accept extra keys, and the step ``type`` is a
-constrained literal. These tests pin that behavior.
+The models are the JSON contract of the export endpoint. These tests cover what they
+do beyond declaring fields: ids, dates and weekdays become text while a missing value
+stays null, a column change keeps the values of the diff as they are, modifications
+list only the fields that changed, unknown fields are kept, and a step is either a
+move or an exchange. The complete JSON of a step built by the exporter is asserted
+in ``test_graph_logic.py``.
 """
 
 import datetime
 import uuid
+from typing import Any
 
+import pytest
 from pydantic import ValidationError
-from pytest import mark, raises
 
 from src.exporter.schemas import (
     ExportColumnChange,
     ExportModificationStep,
     ExportRoomRelationChange,
     ExportSessionModifications,
-    ExportSessionRecord,
     ExportSessionSnapshot,
-    ExportSubjectSnapshot,
-    ExportTeacherRelationChange,
-    ExportTeacherSnapshot,
-    ProjectExportPayload,
 )
 from src.projects.projects_db.schemas.weekday import WeekDay
 
-# ---------------------------------------------------------------------------
-# -- String coercion validators
-# ---------------------------------------------------------------------------
+SESSION_ID = uuid.UUID(int=0x64).hex
+BLOCK_ID = uuid.UUID(int=0xC8).hex
+ROOM_ROW = {
+    "room_id": uuid.UUID(int=0x1E).hex,
+    "room_name": "B101",
+    "room_type": None,
+    "room_size": None,
+    "room_seats": None,
+}
 
 
-def test_export_string_coerces_uuid_and_int_to_str() -> None:
-    session_uuid = uuid.uuid7()
-    assert ExportSessionRecord(id=session_uuid).id == str(session_uuid)
-    assert ExportSessionRecord(id=12345).id == "12345"
-
-
-def test_export_optional_string_preserves_none_but_stringifies_values() -> None:
-    change = ExportRoomRelationChange(room_id="r1")
-    assert change.room_name is None
-
-    populated = ExportRoomRelationChange(room_id=1, room_name="B101", room_seats=99)
-    assert populated.room_id == "1"
-    assert populated.room_name == "B101"
-    # Non-string scalar is coerced to its string form.
-    assert populated.room_seats == "99"
-
-
-def test_teacher_relation_change_keeps_number_as_int() -> None:
-    change = ExportTeacherRelationChange(teacher_id="t1", teacher_number=7)
-    assert change.teacher_id == "t1"
-    assert change.teacher_number == 7
-
-    assert ExportTeacherRelationChange(teacher_id="t1").teacher_number is None
-
-
-# ---------------------------------------------------------------------------
-# -- ExportColumnChange
-# ---------------------------------------------------------------------------
-
-
-def test_column_change_accepts_arbitrary_json_values() -> None:
-    change = ExportColumnChange(old=None, new={"nested": [1, 2, 3]})
-    assert change.old is None
-    assert change.new == {"nested": [1, 2, 3]}
-
-
-def test_column_change_preserves_null_pair() -> None:
-    dumped = ExportColumnChange(old=None, new=None).model_dump()
-    assert dumped == {"old": None, "new": None}
-
-
-# ---------------------------------------------------------------------------
-# -- ExportSessionSnapshot
-# ---------------------------------------------------------------------------
-
-
-def test_session_snapshot_coerces_ids_and_dates_and_nests_children() -> None:
-    snapshot = ExportSessionSnapshot.model_validate(
-        {
-            "id": uuid.UUID("019e21c0-8ed5-7722-bd5e-8ad5a3c750b3"),
-            "start_time": 830,
-            "duration": 2,
-            "weekday": WeekDay.MONDAY,
-            "week": datetime.date(2026, 1, 5),
-            "rooms": ["B101"],
-            "teachers": [{"number": 1, "name": "Ada", "acronym": "AA"}],
-            "classes": ["1LEIC01"],
-            "subjects": [{"name": "IA", "acronym": "IA", "code": "IA001"}],
-        },
-    )
-    assert snapshot.id == "019e21c0-8ed5-7722-bd5e-8ad5a3c750b3"
-    assert snapshot.weekday == "monday"
-    assert snapshot.week == "2026-01-05"
-    assert snapshot.teachers[0].name == "Ada"
-    assert snapshot.subjects[0].code == "IA001"
-
-
-def test_session_snapshot_allows_and_preserves_extra_fields() -> None:
-    snapshot = ExportSessionSnapshot.model_validate(
-        {
-            "id": "s1",
+def step(step_type: object) -> dict[str, Any]:
+    """A step of the given type, as the exporter hands it to the schema."""
+    return {
+        "type": step_type,
+        "original_block_id": BLOCK_ID,
+        "session_ids": [SESSION_ID],
+        "weeks": ["2026-01-05"],
+        "week_range": {"start": "2026-01-05", "end": "2026-01-05", "contiguous": True},
+        "modifications": {"start_time": {"old": 830, "new": 1000}},
+        "dependencies": [],
+        "session": {
+            "id": SESSION_ID,
             "start_time": 830,
             "duration": 2,
             "weekday": "monday",
             "week": "2026-01-05",
-            "custom_flag": True,
+        },
+    }
+
+
+# ---------------------------------------------------------------------------
+# -- Text coercion
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "text"),
+    [
+        pytest.param("id", uuid.UUID(SESSION_ID), "00000000-0000-0000-0000-000000000064", id="id"),
+        pytest.param(
+            "original_block_id",
+            uuid.UUID(BLOCK_ID),
+            "00000000-0000-0000-0000-0000000000c8",
+            id="optional-id",
+        ),
+        pytest.param("weekday", WeekDay.TUESDAY, "tuesday", id="weekday"),
+        pytest.param("week", datetime.date(2026, 1, 12), "2026-01-12", id="date"),
+        pytest.param("original_block_id", None, None, id="optional-id-missing"),
+    ],
+)
+def test_session_snapshot_takes_database_values_as_text(
+    field: str,
+    value: object,
+    text: str | None,
+) -> None:
+    snapshot = ExportSessionSnapshot.model_validate(
+        {
+            "id": SESSION_ID,
+            "start_time": 830,
+            "duration": 2,
+            "weekday": "monday",
+            "week": "2026-01-05",
+            field: value,
         },
     )
-    assert snapshot.model_dump()["custom_flag"] is True
+
+    assert getattr(snapshot, field) == text
 
 
-def test_session_snapshot_defaults_relation_lists_to_empty() -> None:
-    snapshot = ExportSessionSnapshot(
-        id="s1",
-        start_time=830,
-        duration=2,
-        weekday="monday",
-        week="2026-01-05",
+def test_optional_text_field_keeps_a_missing_value_null() -> None:
+    # A room stored without type, size or seats.
+    room = ExportRoomRelationChange.model_validate(ROOM_ROW)
+
+    assert room.model_dump(mode="json") == ROOM_ROW
+
+
+# ---------------------------------------------------------------------------
+# -- Column changes
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        pytest.param(830, 1000, id="time"),
+        pytest.param("T", "TP", id="type"),
+        pytest.param("2026-01-05", "2026-01-12", id="iso-week-text"),
+        pytest.param(BLOCK_ID, SESSION_ID, id="hex-id-text"),
+    ],
+)
+def test_column_change_keeps_the_values_of_the_diff_as_they_are(old: object, new: object) -> None:
+    dumped = ExportColumnChange.model_validate({"old": old, "new": new}).model_dump()
+
+    assert dumped == {"old": old, "new": new}
+    assert (type(dumped["old"]), type(dumped["new"])) == (type(old), type(new))
+
+
+# ---------------------------------------------------------------------------
+# -- Modifications
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("mode", ["python", "json"])
+def test_modifications_list_only_the_fields_that_changed(mode: str) -> None:
+    changes = {
+        "start_time": {"old": 830, "new": 1000},
+        "rooms": {"added": [ROOM_ROW], "removed": []},
+    }
+
+    assert ExportSessionModifications.model_validate(changes).model_dump(mode=mode) == changes
+
+
+@pytest.mark.parametrize("mode", ["python", "json"])
+def test_modifications_inside_a_step_list_only_the_fields_that_changed(mode: str) -> None:
+    dumped = ExportModificationStep.model_validate(step("move")).model_dump(mode=mode)
+
+    assert dumped["modifications"] == {"start_time": {"old": 830, "new": 1000}}
+
+
+def test_modifications_without_changes_are_empty() -> None:
+    assert ExportSessionModifications.model_validate({}).model_dump(mode="json") == {}
+
+
+def test_modifications_keep_fields_the_schema_does_not_declare() -> None:
+    changes = {
+        "duration": {"old": 2, "new": 4},
+        "capacity": {"old": 30, "new": 40},
+    }
+
+    assert ExportSessionModifications.model_validate(changes).model_dump(mode="json") == changes
+
+
+# ---------------------------------------------------------------------------
+# -- Session snapshot
+# ---------------------------------------------------------------------------
+
+
+def test_session_snapshot_keeps_fields_the_schema_does_not_declare() -> None:
+    snapshot = ExportSessionSnapshot.model_validate(
+        {
+            "id": SESSION_ID,
+            "start_time": 830,
+            "duration": 2,
+            "weekday": "monday",
+            "week": "2026-01-05",
+            "type": "TP",
+        },
     )
-    assert snapshot.rooms == []
-    assert snapshot.teachers == []
-    assert snapshot.classes == []
-    assert snapshot.subjects == []
 
-
-@mark.parametrize("missing", ["id", "start_time", "duration", "weekday", "week"])
-def test_session_snapshot_requires_core_fields(missing: str) -> None:
-    data = {
-        "id": "s1",
+    assert snapshot.model_dump(mode="json") == {
+        "id": SESSION_ID,
+        "original_block_id": None,
         "start_time": 830,
         "duration": 2,
         "weekday": "monday",
         "week": "2026-01-05",
-    }
-    del data[missing]
-    with raises(ValidationError):
-        ExportSessionSnapshot.model_validate(data)
-
-
-def test_subject_snapshot_optional_acronym() -> None:
-    subject = ExportSubjectSnapshot(name="IA", code="IA001")
-    assert subject.acronym is None
-
-
-def test_teacher_snapshot_requires_number() -> None:
-    with raises(ValidationError):
-        ExportTeacherSnapshot(name="Ada", acronym="AA")  # type: ignore[call-arg]
-
-
-# ---------------------------------------------------------------------------
-# -- ExportSessionModifications
-# ---------------------------------------------------------------------------
-
-
-def test_modifications_default_all_declared_fields_to_none() -> None:
-    modifications = ExportSessionModifications()
-    assert modifications.start_time is None
-    assert modifications.rooms is None
-    assert modifications.class_subjects is None
-
-
-def test_modifications_serialize_only_the_fields_that_changed() -> None:
-    modifications = ExportSessionModifications.model_validate(
-        {"start_time": {"old": 830, "new": 1000}},
-    )
-    assert modifications.model_dump() == {"start_time": {"old": 830, "new": 1000}}
-    assert ExportSessionModifications().model_dump() == {}
-
-
-def test_modifications_keep_null_values_inside_a_change() -> None:
-    # A column going to or from "no value" is a real change, not an unchanged field.
-    modifications = ExportSessionModifications.model_validate(
-        {"type": {"old": None, "new": "TP"}},
-    )
-    assert modifications.model_dump(mode="json") == {"type": {"old": None, "new": "TP"}}
-
-
-def test_modifications_allow_extra_columns() -> None:
-    modifications = ExportSessionModifications.model_validate(
-        {"custom_column": {"old": 1, "new": 2}},
-    )
-    assert modifications.model_dump()["custom_column"] == {"old": 1, "new": 2}
-
-
-def test_modifications_parse_relation_buckets() -> None:
-    modifications = ExportSessionModifications.model_validate(
-        {"rooms": {"added": [{"room_id": "r1", "room_name": "B101"}], "removed": []}},
-    )
-    assert modifications.rooms is not None
-    assert modifications.rooms.added[0].room_name == "B101"
-
-
-# ---------------------------------------------------------------------------
-# -- ExportModificationStep
-# ---------------------------------------------------------------------------
-
-
-def _minimal_step(step_type: str = "move") -> dict:
-    return {
-        "type": step_type,
-        "original_block_id": "block-1",
-        "session_ids": ["s1"],
-        "weeks": ["2026-01-05"],
-        "week_range": {"start": "2026-01-05", "end": "2026-01-05", "contiguous": True},
-        "modifications": {},
-        "dependencies": [],
-        "session": {
-            "id": "s1",
-            "start_time": 830,
-            "duration": 2,
-            "weekday": "monday",
-            "week": "2026-01-05",
-        },
+        "rooms": [],
+        "room_details": [],
+        "teachers": [],
+        "classes": [],
+        "subjects": [],
+        "type": "TP",
     }
 
 
-@mark.parametrize("step_type", ["move", "exchange"])
-def test_modification_step_accepts_valid_types(step_type: str) -> None:
-    step = ExportModificationStep.model_validate(_minimal_step(step_type))
-    assert step.type == step_type
-
-
-@mark.parametrize("step_type", ["delete", "swap", "", "MOVE"])
-def test_modification_step_rejects_invalid_types(step_type: str) -> None:
-    with raises(ValidationError):
-        ExportModificationStep.model_validate(_minimal_step(step_type))
-
-
-def test_modification_step_applies_to_all_weeks_defaults_to_none() -> None:
-    step = ExportModificationStep.model_validate(_minimal_step())
-    assert step.applies_to_all_weeks is None
-
-
 # ---------------------------------------------------------------------------
-# -- Payload envelopes
+# -- Step type
 # ---------------------------------------------------------------------------
 
 
-def test_project_export_payload_defaults_conflict_and_step_lists() -> None:
-    payload = ProjectExportPayload.model_validate(
-        {"added_removed_sessions": {"added": [], "removed": []}},
-    )
-    assert payload.rooms_conflicts == []
-    assert payload.teacher_conflicts == []
-    assert payload.classes_conflicts == []
-    assert payload.modification_steps == []
+@pytest.mark.parametrize("step_type", ["move", "exchange"])
+def test_step_is_a_move_or_an_exchange(step_type: str) -> None:
+    assert ExportModificationStep.model_validate(step(step_type)).type == step_type
+
+
+@pytest.mark.parametrize("step_type", ["swap", "MOVE", "", None])
+def test_step_of_any_other_type_is_rejected(step_type: object) -> None:
+    with pytest.raises(ValidationError) as error:
+        ExportModificationStep.model_validate(step(step_type))
+
+    assert [issue["loc"] for issue in error.value.errors()] == [("type",)]

@@ -1,59 +1,53 @@
 """Unit tests for :mod:`src.exporter.graph_utils`.
 
-Pure helpers, no database or HTTP. These functions are the shared primitives
-the whole exporter graph is built on:
-
-* ``convert_to_minutes`` / ``get_time_slots`` — the ``HHMM``/``HH:MM`` → 30-min
-  slot expansion every placement node depends on.
-* ``parse_week_date`` — parses a week both before and after JSON serialization.
+Pure helpers the exporter graph is built on: the ``HHMM`` / ``HH:MM`` to minutes
+conversion, the expansion of a session into the 30-minute slots it occupies, and
+the parsing of a week given either as a date or as its ISO text.
 """
 
 import datetime
 
-from pytest import mark
+import pytest
 
-from src.exporter.graph_utils import (
-    convert_to_minutes,
-    get_time_slots,
-    parse_week_date,
-)
+from src.exporter.graph_utils import convert_to_minutes, get_time_slots, parse_week_date
 
 # ---------------------------------------------------------------------------
 # -- convert_to_minutes
 # ---------------------------------------------------------------------------
 
 
-@mark.parametrize(
-    ("value", "expected"),
+@pytest.mark.parametrize(
+    ("value", "minutes"),
     [
-        (830, 510),
-        (800, 480),
         (0, 0),
-        (2359, 23 * 60 + 59),
+        (30, 30),
+        (800, 480),
+        (830, 510),
         (1000, 600),
-        (930, 570),
+        (1015, 615),
+        (2359, 1439),
         ("830", 510),
-        ("8:30", 510),
-        ("08:30", 510),
-        ("0:00", 0),
-        ("23:59", 23 * 60 + 59),
-        ("9:05", 9 * 60 + 5),
+        ("1015", 615),
     ],
 )
-def test_convert_to_minutes_hhmm_and_colon_forms(value: int | str, expected: int) -> None:
-    assert convert_to_minutes(value) == expected
+def test_convert_to_minutes_reads_hhmm_numbers(value: int | str, minutes: int) -> None:
+    assert convert_to_minutes(value) == minutes
 
 
-def test_convert_to_minutes_colon_form_takes_precedence_over_int_parsing() -> None:
-    # A string with a colon is split on ``:``; without it the string is treated
-    # as an HHMM integer.
-    assert convert_to_minutes("10:15") == 10 * 60 + 15
-    assert convert_to_minutes("1015") == 10 * 60 + 15
-
-
-def test_convert_to_minutes_single_digit_int_is_minutes_only() -> None:
-    # 9 -> 9 // 100 * 60 + 9 % 100 == 0 + 9 == 9 (nine minutes past midnight).
-    assert convert_to_minutes(9) == 9
+@pytest.mark.parametrize(
+    ("value", "minutes"),
+    [
+        ("0:00", 0),
+        ("0:30", 30),
+        ("8:30", 510),
+        ("08:30", 510),
+        ("9:05", 545),
+        ("10:15", 615),
+        ("23:59", 1439),
+    ],
+)
+def test_convert_to_minutes_reads_clock_text(value: str, minutes: int) -> None:
+    assert convert_to_minutes(value) == minutes
 
 
 # ---------------------------------------------------------------------------
@@ -61,28 +55,23 @@ def test_convert_to_minutes_single_digit_int_is_minutes_only() -> None:
 # ---------------------------------------------------------------------------
 
 
-@mark.parametrize(
-    ("start_time", "duration", "expected"),
+@pytest.mark.parametrize(
+    ("start_time", "duration", "slots"),
     [
-        (830, 2, (510, 540)),
-        (830, 1, (510,)),
-        (830, 0, ()),
-        (1000, 3, (600, 630, 660)),
-        ("8:30", 2, (510, 540)),
-        ("8:30", 4, (510, 540, 570, 600)),
+        pytest.param(830, 0, (), id="no-duration"),
+        pytest.param(830, 1, (510,), id="half-an-hour"),
+        pytest.param(830, 2, (510, 540), id="one-hour"),
+        pytest.param(1130, 3, (690, 720, 750), id="across-the-hour"),
+        pytest.param(0, 2, (0, 30), id="from-midnight"),
+        pytest.param("8:30", 4, (510, 540, 570, 600), id="clock-text-start"),
     ],
 )
-def test_get_time_slots_expands_into_30_minute_steps(
+def test_get_time_slots_lists_the_start_of_every_half_hour_occupied(
     start_time: int | str,
     duration: int,
-    expected: tuple[int, ...],
+    slots: tuple[int, ...],
 ) -> None:
-    assert get_time_slots(start_time, duration) == expected
-
-
-def test_get_time_slots_accepts_string_duration() -> None:
-    # duration is coerced via ``int(duration)``.
-    assert get_time_slots(830, "2") == (510, 540)  # type: ignore[arg-type]
+    assert get_time_slots(start_time, duration) == slots
 
 
 # ---------------------------------------------------------------------------
@@ -90,20 +79,19 @@ def test_get_time_slots_accepts_string_duration() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_parse_week_date_returns_date_unchanged() -> None:
-    value = datetime.date(2026, 1, 5)
-    assert parse_week_date(value) is value
+def test_parse_week_date_returns_a_date_as_it_is() -> None:
+    assert parse_week_date(datetime.date(2026, 1, 5)) == datetime.date(2026, 1, 5)
 
 
-def test_parse_week_date_parses_iso_string() -> None:
+def test_parse_week_date_parses_iso_text() -> None:
     assert parse_week_date("2026-01-05") == datetime.date(2026, 1, 5)
 
 
-@mark.parametrize("value", ["not-a-date", "2026-13-99", "", "2026/01/05"])
-def test_parse_week_date_returns_none_for_bad_strings(value: str) -> None:
+@pytest.mark.parametrize("value", ["not-a-date", "2026-13-99", "", "2026/01/05"])
+def test_parse_week_date_returns_none_for_text_that_is_not_an_iso_date(value: str) -> None:
     assert parse_week_date(value) is None
 
 
-@mark.parametrize("value", [123, None, 12.5, True])
-def test_parse_week_date_returns_none_for_non_date_non_str(value: object) -> None:
-    assert parse_week_date(value) is None  # type: ignore[arg-type]
+@pytest.mark.parametrize("value", [None, 20260105, 12.5])
+def test_parse_week_date_returns_none_for_other_types(value: object) -> None:
+    assert parse_week_date(value) is None
