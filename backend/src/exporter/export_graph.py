@@ -30,9 +30,7 @@ from src.exporter.export_graph_types import (
 from src.exporter.export_graph_utils import (
     get_time_slots,
     jsonable,
-    normalize_id,
     parse_week_date,
-    to_uuid,
 )
 from src.exporter.schemas import ExportModificationStep, ExportSessionSnapshot
 from src.projects.projects_db.dao.database_diff_dao import ChangedRecords
@@ -59,25 +57,21 @@ class ExportGraph:
         self.changes = cast(dict[SessionId, SessionChanges], changes)
         self.dependency_graph: nx.DiGraph | None = None
 
-        session_ids = self.change_session_ids()
+        session_ids = [UUID(hex=session_id) for session_id in self.changes]
         current_dao = ExportSnapshotDAO(current_session)
         self.sessions_by_change_key = {
-            normalize_id(session_id): session_data
+            session_id.hex: session_data
             for session_id, session_data in current_dao.get_session_snapshots(session_ids).items()
         }
 
         initial_dao = ExportSnapshotDAO(initial_session)
         self.initial_sessions = {
-            normalize_id(session_id): session_data
+            session_id.hex: session_data
             for session_id, session_data in initial_dao.get_session_snapshots(session_ids).items()
         }
         self.original_block_weeks = initial_dao.get_original_block_weeks(
             {session_data["original_block_id"] for session_data in self.initial_sessions.values()},
         )
-
-    def change_session_ids(self) -> list[UUID]:
-        """Return changed session ids in database UUID form."""
-        return [to_uuid(session_id) for session_id in self.changes]
 
     @staticmethod
     def is_column_change(change: GraphValue | None) -> bool:
@@ -97,12 +91,12 @@ class ExportGraph:
         change_type: str,
         id_key: str,
     ) -> set[str]:
-        """Extract normalized relation ids from an added/removed diff bucket."""
+        """Extract relation ids from an added/removed diff bucket."""
         if not isinstance(change, dict):
             return set()
 
         rows = cast(list[SessionSnapshot], change.get(change_type, []))
-        return {normalize_id(row[id_key]) for row in rows if id_key in row}
+        return {cast(str, row[id_key]) for row in rows if id_key in row}
 
     def get_old_resources(
         self,
@@ -111,7 +105,7 @@ class ExportGraph:
         id_key: str,
     ) -> tuple[Resource, ...]:
         """Reconstruct old resources from current resources and relation diffs."""
-        current = {normalize_id(resource) for resource in current_resources}
+        current = set(current_resources)
         if not self.is_relation_change(change):
             return tuple(sorted(current))
 
@@ -207,7 +201,7 @@ class ExportGraph:
         }
 
         for session_id in self.changes:
-            session_data = self.sessions_by_change_key.get(normalize_id(session_id))
+            session_data = self.sessions_by_change_key.get(session_id)
             if session_data is None:
                 continue
 
@@ -249,7 +243,7 @@ class ExportGraph:
 
         occupancy = self.get_current_occupancy()
         for session_id, changes in self.changes.items():
-            session_data = self.sessions_by_change_key.get(normalize_id(session_id))
+            session_data = self.sessions_by_change_key.get(session_id)
             if session_data is None:
                 continue
 
@@ -314,7 +308,7 @@ class ExportGraph:
         new_placements = []
 
         for session_id in dependency_group:
-            session_data = self.sessions_by_change_key.get(normalize_id(session_id))
+            session_data = self.sessions_by_change_key.get(session_id)
             if session_data is None:
                 return False
 
@@ -333,7 +327,7 @@ class ExportGraph:
         """Return export-ready modification steps with dependencies and session data."""
         dependencies = self.get_dependencies()
         dependency_conflicts = self.get_dependency_conflicts()
-        grouped_steps: dict[tuple[str, str], ExportGraphStep] = {}
+        grouped_steps: dict[tuple[UUID, str], ExportGraphStep] = {}
 
         for session_id, step_type in self.get_graph_ordered_modifications():
             key = self.get_session_group_key(session_id)
@@ -361,11 +355,11 @@ class ExportGraph:
             for step in grouped_steps.values()
         ]
 
-    def get_session_group_key(self, session_id: SessionId) -> tuple[str, str]:
+    def get_session_group_key(self, session_id: SessionId) -> tuple[UUID, str]:
         """Return the recurring-block key used to group export changes."""
-        block_id = self.initial_sessions[normalize_id(session_id)]["original_block_id"]
+        block_id = self.initial_sessions[session_id]["original_block_id"]
         changes_key = str(jsonable(self.groupable_changes(self.changes[session_id])))
-        return (normalize_id(block_id), changes_key)
+        return (block_id, changes_key)
 
     def build_modification_step(
         self,
@@ -389,17 +383,15 @@ class ExportGraph:
         """Return one frontend-ready recurring-block modification group."""
         sorted_session_ids = self.sort_session_ids_by_week(session_ids)
         representative_id = sorted_session_ids[0]
-        representative_session = self.get_public_session_data(representative_id)
         weeks = [
-            str(self.initial_sessions[normalize_id(session_id)]["week"])
-            for session_id in sorted_session_ids
+            str(self.initial_sessions[session_id]["week"]) for session_id in sorted_session_ids
         ]
-        original_block_id = representative_session["original_block_id"]
-        all_block_weeks = self.original_block_weeks[normalize_id(original_block_id)]
+        original_block_id = self.initial_sessions[representative_id]["original_block_id"]
+        all_block_weeks = self.original_block_weeks[original_block_id]
 
         return {
             "original_block_id": original_block_id,
-            "session_ids": [str(session_id) for session_id in sorted_session_ids],
+            "session_ids": sorted_session_ids,
             "weeks": weeks,
             "week_range": self.build_week_range(weeks),
             "applies_to_all_weeks": set(map(str, weeks)) == set(map(str, all_block_weeks)),
@@ -411,13 +403,12 @@ class ExportGraph:
                     for dependency in dependencies[session_id]
                     if dependency not in sorted_session_ids
                 },
-                key=str,
             ),
             "dependency_conflicts": self.build_dependency_conflicts(
                 sorted_session_ids,
                 dependency_conflicts,
             ),
-            "session": representative_session,
+            "session": self.get_public_session_data(representative_id),
         }
 
     @staticmethod
@@ -426,7 +417,7 @@ class ExportGraph:
         dependency_conflicts: DependencyConflictMap,
     ) -> dict[str, list[str]]:
         return {
-            str(dependency): kinds
+            dependency: kinds
             for session_id in session_ids
             for dependency, kinds in dependency_conflicts.get(session_id, {}).items()
             if dependency not in session_ids
@@ -436,10 +427,7 @@ class ExportGraph:
         """Sort session ids by their public week and then by id."""
         return sorted(
             session_ids,
-            key=lambda session_id: (
-                str(self.initial_sessions[normalize_id(session_id)]["week"]),
-                str(session_id),
-            ),
+            key=lambda session_id: (str(self.initial_sessions[session_id]["week"]), session_id),
         )
 
     def build_group_modifications(self, session_ids: list[SessionId]) -> SessionChanges:
@@ -483,7 +471,7 @@ class ExportGraph:
 
     def get_public_session_data(self, session_id: SessionId) -> SessionSnapshot:
         """Return session data without graph-only resource id fields."""
-        session_data = dict(self.initial_sessions[normalize_id(session_id)])
+        session_data = dict(self.initial_sessions[session_id])
 
         for field in ("room_ids", "teacher_ids", "class_ids"):
             session_data.pop(field, None)
@@ -495,10 +483,7 @@ class ExportGraph:
 
     def get_session_classes(self, session_id: SessionId) -> tuple[str, ...]:
         """Return sorted class codes for a session id."""
-        session_data = self.sessions_by_change_key.get(
-            normalize_id(session_id),
-            {},
-        )
+        session_data = self.sessions_by_change_key.get(session_id, {})
         return tuple(
             sorted(
                 str(class_code)
@@ -519,10 +504,7 @@ class ExportGraph:
         """Sort sessions inside one dependency group by class, then by id."""
         return sorted(
             group,
-            key=lambda session_id: (
-                self.get_session_classes(session_id),
-                str(session_id),
-            ),
+            key=lambda session_id: (self.get_session_classes(session_id), session_id),
         )
 
     def topological_sort_by_classes(self, condensed_graph: nx.DiGraph) -> list[int]:
@@ -542,7 +524,7 @@ class ExportGraph:
             members = condensed_graph.nodes[component]["members"]
             heapq.heappush(
                 ready.setdefault(self.get_group_classes(members), []),
-                (tuple(sorted(str(session_id) for session_id in members)), component),
+                (tuple(sorted(members)), component),
             )
 
         def priority_key(classes: tuple[str, ...]) -> tuple[int, tuple[str, ...]]:
@@ -581,7 +563,7 @@ class ExportGraph:
 
         assert self.dependency_graph is not None
         return {
-            node: sorted(self.dependency_graph.predecessors(node), key=str)
+            node: sorted(self.dependency_graph.predecessors(node))
             for node in self.dependency_graph.nodes
         }
 

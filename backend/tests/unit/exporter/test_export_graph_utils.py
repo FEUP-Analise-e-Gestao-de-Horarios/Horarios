@@ -5,8 +5,6 @@ the whole exporter graph is built on:
 
 * ``convert_to_minutes`` / ``get_time_slots`` — the ``HHMM``/``HH:MM`` → 30-min
   slot expansion every placement node depends on.
-* ``normalize_id`` / ``to_uuid`` — the hyphen-insensitive id forms that let the
-  graph compare change keys, snapshot ids and UUID columns interchangeably.
 * ``parse_week_date`` — parses a week both before and after JSON serialization.
 * ``jsonable`` — the stable, comparable projection used for grouping changes.
 """
@@ -14,15 +12,13 @@ the whole exporter graph is built on:
 import datetime
 import uuid
 
-from pytest import mark, raises
+from pytest import mark
 
 from src.exporter.export_graph_utils import (
     convert_to_minutes,
     get_time_slots,
     jsonable,
-    normalize_id,
     parse_week_date,
-    to_uuid,
 )
 
 # ---------------------------------------------------------------------------
@@ -90,57 +86,6 @@ def test_get_time_slots_expands_into_30_minute_steps(
 def test_get_time_slots_accepts_string_duration() -> None:
     # duration is coerced via ``int(duration)``.
     assert get_time_slots(830, "2") == (510, 540)  # type: ignore[arg-type]
-
-
-# ---------------------------------------------------------------------------
-# -- normalize_id
-# ---------------------------------------------------------------------------
-
-
-def test_normalize_id_strips_hyphens_from_uuid_string() -> None:
-    hyphenated = "019e21c0-8ed5-7722-bd5e-8ad5a3c750b3"
-    assert normalize_id(hyphenated) == "019e21c08ed57722bd5e8ad5a3c750b3"
-
-
-def test_normalize_id_of_uuid_object_matches_normalized_string() -> None:
-    value = uuid.UUID("019e21c0-8ed5-7722-bd5e-8ad5a3c750b3")
-    assert normalize_id(value) == "019e21c08ed57722bd5e8ad5a3c750b3"
-    assert normalize_id(value) == normalize_id(str(value))
-
-
-@mark.parametrize(
-    ("value", "expected"),
-    [
-        ("plain", "plain"),
-        (123, "123"),
-        ("a-b-c", "abc"),
-        (None, "None"),
-    ],
-)
-def test_normalize_id_stringifies_and_removes_hyphens(value: object, expected: str) -> None:
-    assert normalize_id(value) == expected  # type: ignore[arg-type]
-
-
-# ---------------------------------------------------------------------------
-# -- to_uuid
-# ---------------------------------------------------------------------------
-
-
-def test_to_uuid_returns_same_object_for_uuid_input() -> None:
-    value = uuid.uuid7()
-    assert to_uuid(value) is value
-
-
-def test_to_uuid_parses_hyphenated_and_normalized_strings_equally() -> None:
-    hyphenated = "019e21c0-8ed5-7722-bd5e-8ad5a3c750b3"
-    normalized = "019e21c08ed57722bd5e8ad5a3c750b3"
-    assert to_uuid(hyphenated) == to_uuid(normalized)
-    assert to_uuid(hyphenated) == uuid.UUID(hyphenated)
-
-
-def test_to_uuid_rejects_non_uuid_string() -> None:
-    with raises(ValueError):
-        to_uuid("definitely-not-a-uuid")
 
 
 # ---------------------------------------------------------------------------

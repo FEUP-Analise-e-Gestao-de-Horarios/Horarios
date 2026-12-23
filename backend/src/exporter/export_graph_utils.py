@@ -1,7 +1,6 @@
 from datetime import date
-from uuid import UUID
 
-from src.exporter.export_graph_types import GraphPrimitive, GraphValue, SessionId
+from src.exporter.export_graph_types import GraphPrimitive, GraphValue
 
 
 def convert_to_minutes(time: int | str) -> int:
@@ -12,18 +11,6 @@ def convert_to_minutes(time: int | str) -> int:
 
     time = int(time)
     return time // 100 * 60 + time % 100
-
-
-def normalize_id(value: GraphPrimitive) -> str:
-    """Return an id string without hyphens so UUID forms can be compared."""
-    return str(value).replace("-", "")
-
-
-def to_uuid(value: SessionId) -> UUID:
-    """Return an id value as a UUID accepted by SQLAlchemy UUID columns."""
-    if isinstance(value, UUID):
-        return value
-    return UUID(hex=normalize_id(value))
 
 
 def get_time_slots(start_time: int | str, duration: int) -> tuple[int, ...]:

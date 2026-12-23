@@ -203,8 +203,8 @@ class ExportSnapshotDAO:
     def get_original_block_weeks(
         self,
         original_block_ids: Collection[UUID],
-    ) -> dict[str, list[date]]:
-        """Return every week each given recurring block runs in, keyed by the block id's hex."""
+    ) -> dict[UUID, list[date]]:
+        """Return every week each given recurring block runs in, keyed by block id."""
         if not original_block_ids:
             return {}
 
@@ -214,7 +214,7 @@ class ExportSnapshotDAO:
             .order_by(SessionModel.original_block_id, SessionModel.week),
         ).all()
 
-        weeks_by_block: dict[str, list[date]] = defaultdict(list)
+        weeks_by_block: dict[UUID, list[date]] = defaultdict(list)
         for row in rows:
-            weeks_by_block[row.original_block_id.hex].append(row.week)
+            weeks_by_block[row.original_block_id].append(row.week)
         return dict(weeks_by_block)

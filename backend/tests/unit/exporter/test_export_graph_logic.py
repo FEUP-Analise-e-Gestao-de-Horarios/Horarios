@@ -80,15 +80,15 @@ def test_is_relation_change(change: object, expected: bool) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_get_relation_ids_normalizes_and_skips_rows_without_key() -> None:
+def test_get_relation_ids_skips_rows_without_key() -> None:
     change = {
         "added": [
-            {"room_id": "aa-bb"},
+            {"room_id": "aa"},
             {"room_id": "cc"},
             {"teacher_id": "no-room-key"},
         ],
     }
-    assert ExportGraph.get_relation_ids(change, "added", "room_id") == {"aabb", "cc"}
+    assert ExportGraph.get_relation_ids(change, "added", "room_id") == {"aa", "cc"}
 
 
 def test_get_relation_ids_returns_empty_for_missing_bucket() -> None:
@@ -111,13 +111,6 @@ def test_get_old_resources_reconstructs_from_added_and_removed() -> None:
     # current = {a, b}; a was added and c was removed, so old = {b, c}.
     change = {"added": [{"room_id": "a"}], "removed": [{"room_id": "c"}]}
     assert graph.get_old_resources(("a", "b"), change, "room_id") == ("b", "c")
-
-
-def test_get_old_resources_normalizes_hyphenated_ids() -> None:
-    graph = make_graph()
-    change = {"added": [{"room_id": "a-a"}], "removed": []}
-    # current {aa, b}; aa was added -> old = {b}.
-    assert graph.get_old_resources(("aa", "b"), change, "room_id") == ("b",)
 
 
 # ---------------------------------------------------------------------------
