@@ -6,7 +6,6 @@ from pydantic import (
     BaseModel,
     BeforeValidator,
     ConfigDict,
-    Field,
     SerializerFunctionWrapHandler,
     model_serializer,
 )
@@ -36,8 +35,8 @@ type ExportOptionalString = Annotated[str | None, BeforeValidator(stringify_opti
 class ExportAddedRemovedRecords[T](BaseModel):
     """Generic added/removed bucket used for sessions and relation diffs."""
 
-    added: list[T] = Field(default_factory=list)
-    removed: list[T] = Field(default_factory=list)
+    added: list[T] = []
+    removed: list[T] = []
 
 
 class ExportRoomRelationChange(BaseModel):
@@ -84,8 +83,6 @@ class ExportSessionModifications(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    __pydantic_extra__: dict[str, ExportJsonValue] = Field(init=False)
-
     start_time: ExportColumnChange | None = None
     duration: ExportColumnChange | None = None
     weekday: ExportColumnChange | None = None
@@ -131,16 +128,16 @@ class ExportSessionRecord(BaseModel):
     weekday: ExportOptionalString = None
     week: ExportOptionalString = None
     type: ExportOptionalString = None
-    room_ids: list[ExportString] = Field(default_factory=list)
-    rooms: list[ExportString] = Field(default_factory=list)
-    room_details: list[ExportRoomRelationChange] = Field(default_factory=list)
-    teacher_ids: list[ExportString] = Field(default_factory=list)
-    teachers: list[ExportTeacherSnapshot] = Field(default_factory=list)
-    teacher_details: list[ExportTeacherRelationChange] = Field(default_factory=list)
-    class_ids: list[ExportString] = Field(default_factory=list)
-    classes: list[ExportString] = Field(default_factory=list)
-    subject_ids: list[ExportString] = Field(default_factory=list)
-    subjects: list[ExportSubjectSnapshot] = Field(default_factory=list)
+    room_ids: list[ExportString] = []
+    rooms: list[ExportString] = []
+    room_details: list[ExportRoomRelationChange] = []
+    teacher_ids: list[ExportString] = []
+    teachers: list[ExportTeacherSnapshot] = []
+    teacher_details: list[ExportTeacherRelationChange] = []
+    class_ids: list[ExportString] = []
+    classes: list[ExportString] = []
+    subject_ids: list[ExportString] = []
+    subjects: list[ExportSubjectSnapshot] = []
 
 
 class ExportSessionSnapshot(BaseModel):
@@ -148,19 +145,17 @@ class ExportSessionSnapshot(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    __pydantic_extra__: dict[str, ExportJsonValue] = Field(init=False)
-
     id: ExportString
     original_block_id: ExportOptionalString = None
     start_time: int
     duration: int
     weekday: ExportString
     week: ExportString
-    rooms: list[ExportString] = Field(default_factory=list)
-    room_details: list[ExportRoomRelationChange] = Field(default_factory=list)
-    teachers: list[ExportTeacherSnapshot] = Field(default_factory=list)
-    classes: list[ExportString] = Field(default_factory=list)
-    subjects: list[ExportSubjectSnapshot] = Field(default_factory=list)
+    rooms: list[ExportString] = []
+    room_details: list[ExportRoomRelationChange] = []
+    teachers: list[ExportTeacherSnapshot] = []
+    classes: list[ExportString] = []
+    subjects: list[ExportSubjectSnapshot] = []
 
 
 class ExportWeekRange(BaseModel):
@@ -183,15 +178,15 @@ class ExportModificationStep(BaseModel):
     modifications: ExportSessionModifications
     dependencies: list[ExportString]
     session: ExportSessionSnapshot
-    dependency_conflicts: dict[str, list[str]] = Field(default_factory=dict)
+    dependency_conflicts: dict[str, list[str]] = {}
 
 
 class ProjectExportPayload(BaseModel):
     """Exporter payload returned by the export endpoint."""
 
     added_removed_sessions: ExportAddedRemovedRecords[ExportSessionRecord]
-    rooms_conflicts: list[RoomConflict] = Field(default_factory=list)
-    teacher_conflicts: list[TeacherConflict] = Field(default_factory=list)
-    classes_conflicts: list[ClassConflict] = Field(default_factory=list)
-    modification_steps: list[ExportModificationStep] = Field(default_factory=list)
-    checked_item_keys: list[ExportString] = Field(default_factory=list)
+    rooms_conflicts: list[RoomConflict] = []
+    teacher_conflicts: list[TeacherConflict] = []
+    classes_conflicts: list[ClassConflict] = []
+    modification_steps: list[ExportModificationStep] = []
+    checked_item_keys: list[ExportString] = []
