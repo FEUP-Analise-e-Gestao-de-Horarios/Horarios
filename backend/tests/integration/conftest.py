@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from src.projects.models import Project
 from src.projects.projects_db.paths import general_db, initial_db, project_dir
 from src.projects.projects_db.registry import evict_engine, get_session, init_engine
+from tests.integration._export_seed import seed_reference_data
 
 
 @dataclass
@@ -65,3 +66,11 @@ def export_dbs(
         initial.close()
         evict_engine(general_path)
         evict_engine(initial_path)
+
+
+@pytest.fixture
+def dbs(export_dbs: ExportDBs) -> ExportDBs:
+    """``export_dbs`` with the same reference rows in both databases and no sessions."""
+    for db in (export_dbs.initial, export_dbs.general):
+        seed_reference_data(db)
+    return export_dbs

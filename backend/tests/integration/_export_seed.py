@@ -14,6 +14,7 @@ Not a ``test_*`` module, so pytest never collects it.
 import datetime
 import uuid
 from collections.abc import Iterable
+from typing import TYPE_CHECKING
 
 from sqlalchemy.orm import Session
 
@@ -29,6 +30,9 @@ from tests.factories import (
     make_teacher,
     make_year,
 )
+
+if TYPE_CHECKING:
+    from tests.integration.conftest import ExportDBs
 
 WEEK = datetime.date(2026, 1, 5)
 WEEK_2 = datetime.date(2026, 1, 12)
@@ -54,6 +58,33 @@ TEACHER_B = uid(41)
 
 ROOM_A_NAME = "B101"
 ROOM_B_NAME = "B102"
+
+# The reference rows as the exporter reports them: a relation row of a diff, and
+# the entry of a session snapshot.
+ROOM_A_ROW = {
+    "room_id": ROOM_A.hex,
+    "room_name": ROOM_A_NAME,
+    "room_type": "Anf",
+    "room_size": "Grandes",
+    "room_seats": "99",
+}
+ROOM_B_ROW = {**ROOM_A_ROW, "room_id": ROOM_B.hex, "room_name": ROOM_B_NAME}
+TEACHER_A_ROW = {
+    "teacher_id": TEACHER_A.hex,
+    "teacher_number": 1,
+    "teacher_acronym": "AA",
+    "teacher_name": "Ada Alpha",
+}
+TEACHER_B_ROW = {
+    "teacher_id": TEACHER_B.hex,
+    "teacher_number": 2,
+    "teacher_acronym": "BB",
+    "teacher_name": "Bruno Beta",
+}
+TEACHER_A_SNAPSHOT = {"number": 1, "name": "Ada Alpha", "acronym": "AA"}
+TEACHER_B_SNAPSHOT = {"number": 2, "name": "Bruno Beta", "acronym": "BB"}
+SUBJECT_A_SNAPSHOT = {"name": "Inteligencia Artificial", "acronym": "IA", "code": "IA001"}
+SUBJECT_B_SNAPSHOT = {"name": "Engenharia de Software", "acronym": "ES", "code": "ES001"}
 
 
 def seed_reference_data(session: Session) -> None:
@@ -136,4 +167,25 @@ def seed_session(
         session.commit()
     else:
         session.flush()
+    return session_id
+
+
+def seed_in_both(
+    dbs: ExportDBs,
+    number: int,
+    *,
+    initial: dict | None,
+    general: dict | None,
+    **shared: object,
+) -> uuid.UUID:
+    """Seed session ``number`` in each database: the shared values plus that database's own.
+
+    Unless overridden the session is on Monday 08:30 of the first week, in room A
+    with teacher A and class A. A database given ``None`` does not get the session.
+    """
+    session_id = uid(100 + number)
+    for db, own in ((dbs.initial, initial), (dbs.general, general)):
+        if own is not None:
+            values = {"start_time": 830, "original_block_id": uid(200 + number), **shared, **own}
+            seed_session(db, session_id=session_id, **values)
     return session_id
