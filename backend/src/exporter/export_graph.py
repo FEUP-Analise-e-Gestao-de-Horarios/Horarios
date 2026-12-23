@@ -390,8 +390,7 @@ class ExportGraph:
 
     def get_session_group_key(self, session_id: SessionId) -> tuple[str, str]:
         """Return the recurring-block key used to group export changes."""
-        session_data = self.get_public_session_data(session_id)
-        block_id = session_data.get("original_block_id", session_id)
+        block_id = self.initial_sessions[normalize_id(session_id)].get("original_block_id")
         changes_key = str(jsonable(self.groupable_changes(self.changes[session_id])))
         return (normalize_id(block_id), changes_key)
 
@@ -419,7 +418,8 @@ class ExportGraph:
         representative_id = sorted_session_ids[0]
         representative_session = self.get_public_session_data(representative_id)
         weeks = [
-            self.get_public_session_data(session_id)["week"] for session_id in sorted_session_ids
+            str(self.initial_sessions[normalize_id(session_id)]["week"])
+            for session_id in sorted_session_ids
         ]
         original_block_id = representative_session.get("original_block_id", representative_id)
         all_block_weeks = self.get_original_block_weeks(original_block_id)
@@ -482,7 +482,7 @@ class ExportGraph:
         return sorted(
             session_ids,
             key=lambda session_id: (
-                self.get_public_session_data(session_id).get("week"),
+                str(self.initial_sessions[normalize_id(session_id)]["week"]),
                 str(session_id),
             ),
         )
