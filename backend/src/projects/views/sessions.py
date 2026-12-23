@@ -1,4 +1,3 @@
-from http import HTTPStatus
 from uuid import UUID
 
 from django.http import HttpRequest, HttpResponse, JsonResponse
@@ -8,8 +7,6 @@ from src.core.decorators import require_auth, require_project
 from src.core.errors import (
     ClassNotFoundResponse,
     InvalidBodyResponse,
-    NotAuthenticatedResponse,
-    ProjectNotFoundResponse,
     RoomNotFoundResponse,
     SessionNotFoundResponse,
     SubjectNotFoundResponse,
@@ -18,7 +15,6 @@ from src.core.errors import (
 )
 from src.core.schemas import SuccessResponse
 from src.core.validation import validate_query_params, validate_request_body
-from src.projects.models import Project
 from src.projects.projects_db.dao import (
     ClassDAO,
     RoomDAO,
@@ -206,32 +202,18 @@ class ProjectSessionView(View):
                 ).model_dump(),
             )
 
-    def delete(
-        self,
-        request: HttpRequest,
-        project_id: int,
-        session_id: str | UUID,
-    ) -> HttpResponse:
-        # -- Check user auth ---------------------------------------------------
-        if not request.user.is_authenticated:
-            return NotAuthenticatedResponse()
-
-        # -- Fetch project -----------------------------------------------------
-        try:
-            Project.objects.get(pk=project_id)
-        except Project.DoesNotExist:
-            return ProjectNotFoundResponse()
-
-        # -- Delete session from project DB -----------------------------------
+    @require_auth
+    @require_project
+    def delete(self, request: HttpRequest, project_id: int, session_id: UUID) -> HttpResponse:
         with get_project_session(general_db(project_id)) as db_session:
-            session_uuid = session_id if isinstance(session_id, UUID) else UUID(session_id)
-            deleted = SessionDAO(db_session).delete_by_id(session_uuid)
-            if not deleted:
-                return SessionNotFoundResponse()
+            if not SessionDAO(db_session).delete_by_id(session_id):
+                return SessionNotFoundResponse(f"Session not found: {session_id}.")
 
             db_session.commit()
 
         return JsonResponse(
-            {"message": "Session deleted successfully"},
-            status=HTTPStatus.OK,
+            SuccessResponse(
+                message="Session deleted successfully",
+                data=None,
+            ).model_dump(),
         )

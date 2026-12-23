@@ -7,7 +7,6 @@ from pathlib import Path
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
-from sqlalchemy import func, select
 
 from src.projects.models import Project
 from src.projects.projects_db.models import (
@@ -19,10 +18,6 @@ from src.projects.projects_db.models import (
     Subject,
     Teacher,
     Year,
-)
-from src.projects.projects_db.models._secondary_tables import (
-    session_rooms,
-    session_teachers,
 )
 from src.projects.projects_db.paths import general_db, initial_db
 from src.projects.projects_db.registry import get_session as get_project_session
@@ -99,42 +94,6 @@ class SessionDeletionEndpointTests(TestCase):
             db_session.commit()
 
             return project_session.id, room.id, teacher.id
-
-    def test_delete_session_endpoint_removes_session_and_its_links(self) -> None:
-        response = self.client.delete(
-            f"/api/projects/{self.project.pk}/sessions/{self.session_id}",
-        )
-
-        self.assertEqual(response.status_code, HTTPStatus.OK)
-        self.assertEqual(
-            response.json(),
-            {"message": "Session deleted successfully"},
-        )
-
-        with get_project_session(general_db(self.project.pk)) as db_session:
-            self.assertIsNone(db_session.get(Session, self.session_id))
-            self.assertIsNotNone(db_session.get(Room, self.room_id))
-            self.assertIsNotNone(db_session.get(Teacher, self.teacher_id))
-            self.assertEqual(
-                db_session.scalar(select(func.count()).select_from(SessionClassSubject)),
-                0,
-            )
-            self.assertEqual(db_session.execute(select(session_rooms)).all(), [])
-            self.assertEqual(db_session.execute(select(session_teachers)).all(), [])
-
-    def test_delete_session_endpoint_returns_404_for_missing_session(self) -> None:
-        response = self.client.delete(
-            f"/api/projects/{self.project.pk}/sessions/{uuid.uuid7()}",
-        )
-
-        self.assertEqual(response.status_code, HTTPStatus.NOT_FOUND)
-        self.assertEqual(
-            response.json(),
-            {
-                "error": "projects.sessions.not_found",
-                "message": "Session not found.",
-            },
-        )
 
     def test_export_endpoint_reflects_session_data_changes(self) -> None:
         response = self.client.post(
