@@ -18,7 +18,7 @@ export default function ExporterPage() {
   const restoredScrollProjectRef = useRef<string | null>(null);
   const { project, isPending: isProjectPending, isError: isProjectError } = useProjectAccess(id);
   const isReady = !!project?.ingestion_finished_at;
-  // Hold the export POST until the import is known to have finished: without a
+  // Hold the export request until the import is known to have finished: without a
   // project there is nothing to export, and useProjectAccess is already
   // redirecting away.
   const exportResult = useProjectExport(id, { enabled: isReady });

@@ -1,4 +1,4 @@
-"""Integration tests for ``POST /api/projects/<pk>/export/`` (``ProjectExportView``).
+"""Integration tests for ``GET /api/projects/<pk>/export/`` (``ProjectExportView``).
 
 Drives the whole exporter pipeline through the Django test client against two
 seeded per-project SQLite files: auth/project guards, the diff → conflicts →
@@ -29,8 +29,8 @@ def _export_url(project_id: int) -> str:
     return f"/api/projects/{project_id}/export/"
 
 
-def _post(client: Client, project_id: int):
-    return client.post(_export_url(project_id))
+def _get(client: Client, project_id: int):
+    return client.get(_export_url(project_id))
 
 
 def _seed_move(export_dbs):
@@ -55,19 +55,19 @@ def _seed_move(export_dbs):
 
 
 def test_unauthenticated_returns_401(project) -> None:
-    response = _post(Client(), project.pk)
+    response = _get(Client(), project.pk)
     assert response.status_code == 401
     assert response.json()["error"] == "auth.not_authenticated"
 
 
 def test_unknown_project_returns_404(auth_client: Client, project) -> None:
-    response = _post(auth_client, project.pk + 1000)
+    response = _get(auth_client, project.pk + 1000)
     assert response.status_code == 404
     assert response.json()["error"] == "projects.not_found"
 
 
-@mark.parametrize("method", ["get", "put", "patch", "delete"])
-def test_non_post_methods_return_405(auth_client: Client, project, method: str) -> None:
+@mark.parametrize("method", ["post", "put", "patch", "delete"])
+def test_non_get_methods_return_405(auth_client: Client, project, method: str) -> None:
     response = getattr(auth_client, method)(_export_url(project.pk))
     assert response.status_code == 405
 
@@ -84,7 +84,7 @@ def test_identical_databases_return_empty_payload(auth_client: Client, export_db
         seed_reference_data(db)
         seed_session(db, session_id=session_id, start_time=830, original_block_id=block)
 
-    response = _post(auth_client, export_dbs.project_id)
+    response = _get(auth_client, export_dbs.project_id)
 
     assert response.status_code == 200
     body = response.json()
@@ -107,7 +107,7 @@ def test_identical_databases_return_empty_payload(auth_client: Client, export_db
 def test_move_payload(auth_client: Client, export_dbs) -> None:
     session_id = _seed_move(export_dbs)
 
-    response = _post(auth_client, export_dbs.project_id)
+    response = _get(auth_client, export_dbs.project_id)
 
     assert response.status_code == 200
     data = response.json()["data"]
@@ -120,20 +120,6 @@ def test_move_payload(auth_client: Client, export_dbs) -> None:
     assert step["session"]["id"] == str(session_id)
     assert step["session"]["rooms"] == ["B101"]
     assert step["session"]["classes"] == ["1LEIC01"]
-
-
-def test_request_body_is_ignored(auth_client: Client, export_dbs) -> None:
-    _seed_move(export_dbs)
-
-    # The endpoint takes no input, so whatever is sent makes no difference.
-    response = auth_client.post(
-        _export_url(export_dbs.project_id),
-        data="this is not json",
-        content_type="application/json",
-    )
-
-    assert response.status_code == 200
-    assert len(response.json()["data"]["modification_steps"]) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -167,7 +153,7 @@ def test_exact_swap_reported_as_exchange(auth_client: Client, export_dbs) -> Non
             class_subjects=((CLASS_B, SUBJECT_A),),
         )
 
-    response = _post(auth_client, export_dbs.project_id)
+    response = _get(auth_client, export_dbs.project_id)
 
     assert response.status_code == 200
     steps = response.json()["data"]["modification_steps"]
@@ -200,7 +186,7 @@ def test_added_and_removed_sessions_are_reported(auth_client: Client, export_dbs
         original_block_id=uid(211),
     )
 
-    response = _post(auth_client, export_dbs.project_id)
+    response = _get(auth_client, export_dbs.project_id)
 
     assert response.status_code == 200
     data = response.json()["data"]
@@ -242,7 +228,7 @@ def test_room_conflict_is_reported(auth_client: Client, export_dbs) -> None:
             class_subjects=((CLASS_B, SUBJECT_A),),
         )
 
-    response = _post(auth_client, export_dbs.project_id)
+    response = _get(auth_client, export_dbs.project_id)
 
     assert response.status_code == 200
     data = response.json()["data"]
@@ -264,8 +250,8 @@ def test_room_conflict_is_reported(auth_client: Client, export_dbs) -> None:
 def test_repeated_calls_recompute_the_same_payload(auth_client: Client, export_dbs) -> None:
     _seed_move(export_dbs)
 
-    first = _post(auth_client, export_dbs.project_id)
-    second = _post(auth_client, export_dbs.project_id)
+    first = _get(auth_client, export_dbs.project_id)
+    second = _get(auth_client, export_dbs.project_id)
 
     # Nothing is cached: every call computes, and unchanged data gives equal output.
     assert first.json()["message"] == "Project export computed successfully"
@@ -291,7 +277,7 @@ def test_export_reflects_a_session_edit_made_through_the_api(
             class_subjects=((CLASS_B, SUBJECT_A),),
         )
 
-    first = _post(auth_client, export_dbs.project_id)
+    first = _get(auth_client, export_dbs.project_id)
     assert len(first.json()["data"]["modification_steps"]) == 1
 
     patched = auth_client.patch(
@@ -301,7 +287,7 @@ def test_export_reflects_a_session_edit_made_through_the_api(
     )
     assert patched.status_code == 200
 
-    response = _post(auth_client, export_dbs.project_id)
+    response = _get(auth_client, export_dbs.project_id)
 
     assert response.status_code == 200
     assert len(response.json()["data"]["modification_steps"]) == 2
@@ -317,10 +303,10 @@ def test_failed_exports_do_not_break_later_ones(auth_client: Client, export_dbs)
         "src.projects.views.export.SessionDAO.get_changes_only",
         side_effect=RuntimeError("boom"),
     ):
-        statuses = [_post(auth_client, export_dbs.project_id).status_code for _ in range(12)]
+        statuses = [_get(auth_client, export_dbs.project_id).status_code for _ in range(12)]
     assert statuses == [500] * 12
 
-    response = _post(auth_client, export_dbs.project_id)
+    response = _get(auth_client, export_dbs.project_id)
 
     assert response.status_code == 200
     assert len(response.json()["data"]["modification_steps"]) == 1
@@ -334,6 +320,6 @@ def test_failed_exports_do_not_break_later_ones(auth_client: Client, export_dbs)
 def test_response_envelope_has_message_and_data(auth_client: Client, export_dbs) -> None:
     _seed_move(export_dbs)
 
-    body = _post(auth_client, export_dbs.project_id).json()
+    body = _get(auth_client, export_dbs.project_id).json()
 
     assert set(body) >= {"message", "data", "timestamp"}

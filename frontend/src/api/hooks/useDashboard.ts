@@ -7,7 +7,7 @@ import type { ProjectExportPayload } from "@/types/exporter";
 export { useProject } from "./project/project";
 
 /** `enabled` lets a caller hold the request back until the project is known to
- * be importable — an export POST against an unimported project has no data to
+ * be importable — an export request against an unimported project has no data to
  * read and would only fault the backend's export engine. */
 export function useProjectExport(
   projectId: string,
@@ -15,13 +15,7 @@ export function useProjectExport(
 ) {
   return useQuery({
     queryKey: queryKeys.projects.export(projectId),
-    queryFn: async (): Promise<ProjectExportPayload> => {
-      const response = await api.post<ApiResponse<ProjectExportPayload>>(
-        `/api/projects/${projectId}/export/`,
-        {},
-      );
-      return response.data;
-    },
+    queryFn: () => api.getData<ProjectExportPayload>(`/api/projects/${projectId}/export/`),
     enabled: !!projectId && enabled,
     refetchOnWindowFocus: false,
     staleTime: 0,

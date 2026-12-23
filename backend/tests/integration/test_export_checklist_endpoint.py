@@ -126,11 +126,7 @@ def test_export_payload_lists_checked_items(auth_client: Client, export_dbs) -> 
     project_id = export_dbs.project_id
     _patch(auth_client, project_id, {"item_key": "conflict:x", "checked": True})
 
-    response = auth_client.post(
-        f"/api/projects/{project_id}/export/",
-        data=json.dumps({}),
-        content_type="application/json",
-    )
+    response = auth_client.get(f"/api/projects/{project_id}/export/")
 
     assert response.status_code == 200
     assert response.json()["data"]["checked_item_keys"] == ["conflict:x"]

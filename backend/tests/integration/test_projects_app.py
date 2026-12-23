@@ -96,10 +96,7 @@ class SessionDeletionEndpointTests(TestCase):
             return project_session.id, room.id, teacher.id
 
     def test_export_endpoint_reflects_session_data_changes(self) -> None:
-        response = self.client.post(
-            f"/api/projects/{self.project.pk}/export/",
-            content_type="application/json",
-        )
+        response = self.client.get(f"/api/projects/{self.project.pk}/export/")
         self.assertEqual(response.status_code, HTTPStatus.OK)
         self.assertEqual(
             response.json()["data"]["added_removed_sessions"]["added"][0]["start_time"],
@@ -113,10 +110,7 @@ class SessionDeletionEndpointTests(TestCase):
             existing_session.start_time = 9
             db_session.commit()
 
-        refreshed_response = self.client.post(
-            f"/api/projects/{self.project.pk}/export/",
-            content_type="application/json",
-        )
+        refreshed_response = self.client.get(f"/api/projects/{self.project.pk}/export/")
 
         self.assertEqual(refreshed_response.status_code, HTTPStatus.OK)
         self.assertEqual(
@@ -154,10 +148,7 @@ class SessionDeletionEndpointTests(TestCase):
             db_session.add(conflict_session)
             db_session.commit()
 
-        response = self.client.post(
-            f"/api/projects/{self.project.pk}/export/",
-            content_type="application/json",
-        )
+        response = self.client.get(f"/api/projects/{self.project.pk}/export/")
 
         self.assertEqual(response.status_code, HTTPStatus.OK)
         self.assertEqual(
@@ -195,10 +186,7 @@ class SessionDeletionEndpointTests(TestCase):
         )
 
     def test_export_endpoint_reflects_a_deleted_session(self) -> None:
-        response = self.client.post(
-            f"/api/projects/{self.project.pk}/export/",
-            content_type="application/json",
-        )
+        response = self.client.get(f"/api/projects/{self.project.pk}/export/")
         self.assertEqual(response.status_code, HTTPStatus.OK)
         self.assertEqual(len(response.json()["data"]["added_removed_sessions"]["added"]), 1)
 
@@ -207,10 +195,7 @@ class SessionDeletionEndpointTests(TestCase):
         )
         self.assertEqual(delete_response.status_code, HTTPStatus.OK)
 
-        refreshed_response = self.client.post(
-            f"/api/projects/{self.project.pk}/export/",
-            content_type="application/json",
-        )
+        refreshed_response = self.client.get(f"/api/projects/{self.project.pk}/export/")
         self.assertEqual(refreshed_response.status_code, HTTPStatus.OK)
         self.assertEqual(
             refreshed_response.json()["data"]["added_removed_sessions"]["added"],

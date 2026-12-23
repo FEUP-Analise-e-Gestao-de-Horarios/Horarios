@@ -35,7 +35,7 @@ class ProjectExportView(View):
 
     @require_auth
     @require_project
-    def post(self, request: HttpRequest, project_id: int) -> HttpResponse:
+    def get(self, request: HttpRequest, project_id: int) -> HttpResponse:
         with (
             get_project_session(general_db(project_id)) as db_session,
             get_project_session(initial_db(project_id)) as initial_session,

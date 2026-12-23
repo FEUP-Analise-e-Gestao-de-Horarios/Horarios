@@ -24,8 +24,8 @@ def test_response_is_gzipped_when_the_client_accepts_it(auth_client: Client, exp
     _seed_move(export_dbs)
     url = f"/api/projects/{export_dbs.project_id}/export/"
 
-    plain = auth_client.post(url)
-    compressed = auth_client.post(url, headers={"accept-encoding": "gzip"})
+    plain = auth_client.get(url)
+    compressed = auth_client.get(url, headers={"accept-encoding": "gzip"})
 
     assert compressed.status_code == 200
     assert compressed["Content-Encoding"] == "gzip"
@@ -41,7 +41,7 @@ def test_response_is_plain_when_the_client_does_not_accept_gzip(
 ) -> None:
     _seed_move(export_dbs)
 
-    response = auth_client.post(f"/api/projects/{export_dbs.project_id}/export/")
+    response = auth_client.get(f"/api/projects/{export_dbs.project_id}/export/")
 
     assert response.status_code == 200
     assert not response.has_header("Content-Encoding")
