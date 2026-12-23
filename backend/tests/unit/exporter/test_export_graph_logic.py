@@ -344,6 +344,35 @@ def test_get_dependencies_transitive_includes_full_chain() -> None:
 
 
 # ---------------------------------------------------------------------------
+# -- get_dependency_conflicts
+# ---------------------------------------------------------------------------
+
+
+def test_get_dependency_conflicts_names_kinds_of_direct_prerequisites() -> None:
+    dependency_graph = nx.DiGraph()
+    dependency_graph.add_edge("A", "B", conflict_kinds={"room"})
+    dependency_graph.add_edge("B", "C", conflict_kinds={"teacher", "class"})
+    graph = make_graph(dependency_graph=dependency_graph)
+
+    conflicts = graph.get_dependency_conflicts()
+
+    # C does not list A: only direct prerequisites carry a reason.
+    assert conflicts == {"A": {}, "B": {"A": ["room"]}, "C": {"B": ["class", "teacher"]}}
+
+
+def test_get_dependency_conflicts_in_cycle_uses_the_prerequisite_edge() -> None:
+    # B takes a room A vacates, A takes a teacher B vacates.
+    dependency_graph = nx.DiGraph()
+    dependency_graph.add_edge("A", "B", conflict_kinds={"room"})
+    dependency_graph.add_edge("B", "A", conflict_kinds={"teacher"})
+    graph = make_graph(dependency_graph=dependency_graph)
+
+    conflicts = graph.get_dependency_conflicts()
+
+    assert conflicts == {"A": {"B": ["teacher"]}, "B": {"A": ["room"]}}
+
+
+# ---------------------------------------------------------------------------
 # -- ordering & class clustering
 # ---------------------------------------------------------------------------
 

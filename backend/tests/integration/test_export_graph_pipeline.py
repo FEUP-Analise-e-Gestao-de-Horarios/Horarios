@@ -270,6 +270,31 @@ def test_offset_time_cycle_is_classified_as_move(export_dbs) -> None:
 
 
 # ---------------------------------------------------------------------------
+# -- Dependencies between moves
+# ---------------------------------------------------------------------------
+
+
+def test_move_into_vacated_slot_depends_on_the_vacating_move(export_dbs) -> None:
+    # A leaves 08:30 and B moves into it; they share a room and a teacher.
+    session_a, session_b = _seed_two_session_swap(
+        export_dbs,
+        a_initial=830,
+        a_general=1400,
+        b_initial=1000,
+        b_general=830,
+    )
+
+    _changes, graph = build_graph(export_dbs.project_id)
+    steps = {step["session_ids"][0]: step for step in graph.build_modification_steps()}
+
+    assert list(steps) == [session_a, session_b]
+    assert steps[session_a]["dependencies"] == []
+    assert steps[session_a]["dependency_conflicts"] == {}
+    assert steps[session_b]["dependencies"] == [session_a]
+    assert steps[session_b]["dependency_conflicts"] == {session_a: ["room", "teacher"]}
+
+
+# ---------------------------------------------------------------------------
 # -- Recurring-block grouping across weeks
 # ---------------------------------------------------------------------------
 

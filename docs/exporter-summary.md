@@ -174,9 +174,9 @@ The exporter then links each changed session to the changed sessions that end up
 
 The edge direction is:
 
-- `moving_change -> blocking_change`
+- `vacating_change -> occupying_change`
 
-That means session A depends on session B when A wants to move into a slot that B currently occupies. This makes the graph meaningful for export ordering:
+That means session B depends on session A when B ends up in a slot that A vacates, so A has to move first. This makes the graph meaningful for export ordering:
 
 - if there is no cycle, a topological order gives a safe sequence of moves;
 - if there is a cycle, the exporter checks whether it is an exact time-slot exchange.

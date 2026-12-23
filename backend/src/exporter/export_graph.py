@@ -246,9 +246,9 @@ class ExportGraph:
     def build_change_dependency_graph(self) -> nx.DiGraph:
         """Build a graph where each node is a changed session.
 
-        Edge direction is ``moving_change -> blocking_change``: if session A
-        wants to move into a slot currently occupied by changed session B, A
-        depends on B moving first. Cycles therefore represent exchanges.
+        Edge direction is ``vacating_change -> occupying_change``: if session B
+        ends up in a slot that changed session A vacates, B depends on A moving
+        first. Cycles therefore represent exchanges.
         """
         dependency_graph = nx.DiGraph()
         dependency_graph.add_nodes_from(self.changes.keys())
@@ -654,21 +654,18 @@ class ExportGraph:
         return dependencies
 
     def get_dependency_conflicts(self) -> DependencyConflictMap:
-        """Return resource conflict kinds for each transitive dependency."""
+        """Return the resource kinds behind each direct prerequisite of every change."""
         if self.dependency_graph is None:
             self.build_graph()
 
         assert self.dependency_graph is not None
-        conflicts: DependencyConflictMap = {}
-        for node in self.dependency_graph.nodes:
-            node_conflicts: dict[SessionId, set[str]] = {}
-            for dependency in nx.ancestors(self.dependency_graph, node):
-                for path in nx.all_simple_paths(self.dependency_graph, node, dependency):
-                    for left, right in itertools.pairwise(path):
-                        node_conflicts.setdefault(dependency, set()).update(
-                            self.dependency_graph.edges[left, right].get("conflict_kinds", set()),
-                        )
-            conflicts[node] = {
-                dependency: sorted(kinds) for dependency, kinds in node_conflicts.items() if kinds
+        return {
+            node: {
+                dependency: sorted(conflict_kinds)
+                for dependency, _node, conflict_kinds in self.dependency_graph.in_edges(
+                    node,
+                    data="conflict_kinds",
+                )
             }
-        return conflicts
+            for node in self.dependency_graph.nodes
+        }
