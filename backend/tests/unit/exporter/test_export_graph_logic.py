@@ -19,6 +19,7 @@ from src.exporter.export_graph_types import (
     TimeMovement,
     TimePlacement,
 )
+from src.projects.projects_db.schemas.weekday import WeekDay
 
 
 def make_graph(**attrs: object) -> ExportGraph:
@@ -186,6 +187,23 @@ def test_build_time_movement_tracks_week_and_weekday_moves() -> None:
     assert movement.new.weekday == "tuesday"
     assert movement.new.week == "2026-01-12"
     assert movement.changed is True
+
+
+def test_build_time_movement_reads_weekday_as_stored_in_the_database() -> None:
+    # The diff reports the stored name, the loaded snapshot carries the enum.
+    graph = make_graph()
+    session_data = {
+        "start_time": 830,
+        "duration": 1,
+        "weekday": WeekDay.TUESDAY,
+        "week": "2026-01-05",
+    }
+    changes = {"weekday": {"old": "MONDAY", "new": "TUESDAY"}}
+
+    movement = graph.build_time_movement(session_data, changes)
+
+    assert movement.old.node("r1", 510) == ("r1", 510, "monday", "2026-01-05")
+    assert movement.new.node("r1", 510) == ("r1", 510, "tuesday", "2026-01-05")
 
 
 # ---------------------------------------------------------------------------

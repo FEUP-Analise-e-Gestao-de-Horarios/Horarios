@@ -38,6 +38,7 @@ from src.exporter.schemas import ExportModificationStep, ExportSessionSnapshot
 from src.projects.projects_db.dao.database_diff_dao import ChangedRecords
 from src.projects.projects_db.paths import general_db, initial_db
 from src.projects.projects_db.registry import get_session
+from src.projects.projects_db.schemas.weekday import WeekDay
 
 
 class ExportGraph:
@@ -129,7 +130,7 @@ class ExportGraph:
                 cast(int | str, session_data["start_time"]),
                 cast(int, session_data["duration"]),
             ),
-            weekday=cast(str, session_data["weekday"]),
+            weekday=WeekDay(cast(str, session_data["weekday"])),
             week=cast(str, session_data["week"]),
         )
 
@@ -170,7 +171,7 @@ class ExportGraph:
         return TimeMovement(
             old=TimePlacement(
                 time_slots=get_time_slots(cast(int | str, old_start_time), cast(int, old_duration)),
-                weekday=cast(str, old_weekday),
+                weekday=WeekDay(cast(str, old_weekday)),
                 week=cast(str, old_week),
             ),
             new=self.build_current_placement(session_data),

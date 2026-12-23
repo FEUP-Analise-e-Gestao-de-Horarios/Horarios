@@ -14,6 +14,7 @@ from src.projects.projects_db.dao.database_diff_dao import DatabaseDiffDAO
 from src.projects.projects_db.dao.session_dao import SessionDAO
 from src.projects.projects_db.paths import general_db, initial_db
 from src.projects.projects_db.registry import get_session, init_engine
+from src.projects.projects_db.schemas.weekday import WeekDay
 from tests.integration._export_seed import (
     CLASS_A,
     CLASS_B,
@@ -200,15 +201,18 @@ def _seed_two_session_swap(
     a_general: int,
     b_initial: int,
     b_general: int,
+    a_weekdays: tuple[WeekDay, WeekDay] = (WeekDay.MONDAY, WeekDay.MONDAY),
+    b_weekdays: tuple[WeekDay, WeekDay] = (WeekDay.MONDAY, WeekDay.MONDAY),
 ) -> tuple[str, str]:
+    """Seed sessions A and B; each ``*_weekdays`` pair is (initial, general)."""
     session_a = uid(101)
     session_b = uid(102)
     block_a = uid(201)
     block_b = uid(202)
 
-    for db, (a_start, b_start) in (
-        (export_dbs.initial, (a_initial, b_initial)),
-        (export_dbs.general, (a_general, b_general)),
+    for db, a_start, b_start, a_weekday, b_weekday in (
+        (export_dbs.initial, a_initial, b_initial, a_weekdays[0], b_weekdays[0]),
+        (export_dbs.general, a_general, b_general, a_weekdays[1], b_weekdays[1]),
     ):
         seed_reference_data(db)
         # Both sessions share room A so their moves interact in the graph.
@@ -216,6 +220,7 @@ def _seed_two_session_swap(
             db,
             session_id=session_a,
             start_time=a_start,
+            weekday=a_weekday,
             original_block_id=block_a,
             rooms=(ROOM_A,),
         )
@@ -223,6 +228,7 @@ def _seed_two_session_swap(
             db,
             session_id=session_b,
             start_time=b_start,
+            weekday=b_weekday,
             original_block_id=block_b,
             rooms=(ROOM_A,),
             class_subjects=((CLASS_B, SUBJECT_A),),
@@ -269,6 +275,24 @@ def test_offset_time_cycle_is_classified_as_move(export_dbs) -> None:
     assert ordered[session_b] == "move"
 
 
+def test_exact_swap_across_days_is_classified_as_exchange(export_dbs) -> None:
+    session_a, session_b = _seed_two_session_swap(
+        export_dbs,
+        a_initial=830,
+        a_general=830,
+        b_initial=830,
+        b_general=830,
+        a_weekdays=(WeekDay.MONDAY, WeekDay.TUESDAY),
+        b_weekdays=(WeekDay.TUESDAY, WeekDay.MONDAY),
+    )
+
+    _changes, graph = build_graph(export_dbs.project_id)
+    ordered = dict(graph.get_graph_ordered_modifications())
+
+    assert ordered[session_a] == "exchange"
+    assert ordered[session_b] == "exchange"
+
+
 # ---------------------------------------------------------------------------
 # -- Dependencies between moves
 # ---------------------------------------------------------------------------
@@ -290,6 +314,26 @@ def test_move_into_vacated_slot_depends_on_the_vacating_move(export_dbs) -> None
     assert list(steps) == [session_a, session_b]
     assert steps[session_a]["dependencies"] == []
     assert steps[session_a]["dependency_conflicts"] == {}
+    assert steps[session_b]["dependencies"] == [session_a]
+    assert steps[session_b]["dependency_conflicts"] == {session_a: ["room", "teacher"]}
+
+
+def test_move_into_slot_vacated_on_another_day_depends_on_the_vacating_move(export_dbs) -> None:
+    # A leaves Monday for Tuesday and B moves from Wednesday into A's Monday slot.
+    session_a, session_b = _seed_two_session_swap(
+        export_dbs,
+        a_initial=830,
+        a_general=830,
+        b_initial=830,
+        b_general=830,
+        a_weekdays=(WeekDay.MONDAY, WeekDay.TUESDAY),
+        b_weekdays=(WeekDay.WEDNESDAY, WeekDay.MONDAY),
+    )
+
+    _changes, graph = build_graph(export_dbs.project_id)
+    steps = {step["session_ids"][0]: step for step in graph.build_modification_steps()}
+
+    assert list(steps) == [session_a, session_b]
     assert steps[session_b]["dependencies"] == [session_a]
     assert steps[session_b]["dependency_conflicts"] == {session_a: ["room", "teacher"]}
 
