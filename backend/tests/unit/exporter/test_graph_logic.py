@@ -4,7 +4,7 @@ No database: every graph is built from in-memory data with the shape production
 feeds it. A scenario states how each changed session was booked in the initial
 database and how it is booked now; the helpers below derive from that both the
 changes as ``SessionDAO.get_changes_only`` reports them (32-character hex ids,
-stored weekday names, ISO week strings, full relation rows) and the complete
+weekday values, ISO week strings, full relation rows) and the complete
 snapshots ``ExportSnapshotDAO`` loads (``UUID``, ``WeekDay``, ``datetime.date``),
 so the two always agree. Loading them from real databases is covered in
 ``tests/integration/test_export_graph_pipeline.py``.
@@ -151,7 +151,7 @@ def diff(initial: Booking, current: Booking) -> dict[str, Any]:
     """The changes between two bookings, as ``SessionDAO.get_changes_only`` reports them."""
     columns = {
         "week": (initial.week.isoformat(), current.week.isoformat()),
-        "weekday": (initial.weekday.name, current.weekday.name),
+        "weekday": (initial.weekday.value, current.weekday.value),
         "start_time": (initial.start_time, current.start_time),
         "duration": (initial.duration, current.duration),
         "type": (initial.type, current.type),

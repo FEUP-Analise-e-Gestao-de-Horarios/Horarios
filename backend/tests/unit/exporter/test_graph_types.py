@@ -33,7 +33,7 @@ def test_node_identifies_a_resource_slot_by_plain_weekday_and_week_text() -> Non
 
 def test_week_read_from_the_diff_and_from_a_snapshot_give_the_same_node() -> None:
     # The diff reports the week as stored text, a snapshot carries the date.
-    from_diff = TimePlacement(time_slots=(510,), weekday=WeekDay("MONDAY"), week="2026-01-05")
+    from_diff = TimePlacement(time_slots=(510,), weekday=WeekDay.MONDAY, week="2026-01-05")
     from_snapshot = TimePlacement(
         time_slots=(510,),
         weekday=WeekDay.MONDAY,

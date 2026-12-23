@@ -283,10 +283,6 @@ def test_session_moved_to_another_time_and_room(auth_client: Client, dbs: Export
     }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="weekday changes carry the stored enum names (MONDAY), not the payload's weekday values",
-)
 def test_weekday_change_uses_the_weekday_values_of_the_rest_of_the_payload(
     auth_client: Client,
     dbs: ExportDBs,

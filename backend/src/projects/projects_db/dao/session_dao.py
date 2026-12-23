@@ -14,6 +14,7 @@ from src.projects.projects_db.dao.class_dao import ClassDAO
 from src.projects.projects_db.dao.database_diff_dao import (
     AddedRemovedRecords,
     ChangedRecords,
+    ColumnChange,
     DatabaseDiffDAO,
     DBAlias,
 )
@@ -472,6 +473,15 @@ class SessionDAO(BaseDAO[Session]):
 
     def get_changes_only(self, other_db_alias: DBAlias) -> ChangedRecords:
         changes = self._diff.get_changes_only(self.model, other_db_alias)
+        # The column stores the weekday's name; report its value, as everywhere else.
+        for session_changes in changes.values():
+            if "weekday" in session_changes:
+                weekday = cast(ColumnChange, session_changes["weekday"])
+                session_changes["weekday"] = ColumnChange(
+                    old=self._export_weekday_value(weekday["old"]),
+                    new=self._export_weekday_value(weekday["new"]),
+                )
+
         session_key_lookup = {str(session_id): session_id for session_id in changes}
         common_session_ids = self._get_common_session_id_strings(other_db_alias)
 

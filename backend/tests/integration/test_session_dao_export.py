@@ -7,9 +7,9 @@ the general database, inside one ``attached_db`` block.
 
 Their results feed ``ExportGraph`` and ``ProjectExportPayload``, so the shapes
 are pinned exactly. Ids are the 32-character lowercase hex strings SQLite
-stores. A changed ``weekday`` is the stored enum name (``"MONDAY"``), while an
-added or removed session carries the enum value (``"monday"``). Weeks are ISO
-date strings in both.
+stores. Weekdays are the enum value (``"monday"``), not the name SQLite stores
+(``"MONDAY"``), both in a changed ``weekday`` and in an added or removed session.
+Weeks are ISO date strings in both.
 """
 
 from typing import Any
@@ -221,7 +221,7 @@ def test_empty_databases_have_no_changes(export_dbs) -> None:
         pytest.param(
             {"weekday": WeekDay.MONDAY},
             {"weekday": WeekDay.TUESDAY},
-            {"weekday": {"old": "MONDAY", "new": "TUESDAY"}},
+            {"weekday": {"old": "monday", "new": "tuesday"}},
             id="weekday",
         ),
         pytest.param(
@@ -281,7 +281,7 @@ def test_all_changed_columns_are_reported_together(dbs) -> None:
         session_id: {
             "start_time": {"old": 830, "new": 1400},
             "duration": {"old": 2, "new": 4},
-            "weekday": {"old": "MONDAY", "new": "SATURDAY"},
+            "weekday": {"old": "monday", "new": "saturday"},
             "week": {"old": "2026-01-05", "new": "2026-01-19"},
             "type": {"old": "T", "new": "PL"},
             "original_block_id": {"old": uid(500).hex, "new": uid(501).hex},
