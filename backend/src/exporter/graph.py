@@ -4,7 +4,7 @@ import json
 from collections import defaultdict
 from collections.abc import Sequence
 from datetime import date, timedelta
-from typing import Any, Literal, TypeGuard, TypeIs, cast
+from typing import Any, Literal, Self, TypeGuard, TypeIs, cast
 from uuid import UUID
 
 import networkx as nx
@@ -49,9 +49,31 @@ class ExportGraph:
     def __init__(
         self,
         changes: ChangedRecords,
+        current_sessions: dict[SessionId, SessionSnapshot],
+        initial_sessions: dict[SessionId, SessionSnapshot],
+        original_block_weeks: dict[UUID, list[date]],
+    ):
+        """Store the changed sessions as they are now and as they were initially.
+
+        Args:
+            changes: Field-level changes keyed by session id.
+            current_sessions: Current snapshot of each changed session, keyed by session id.
+            initial_sessions: Initial snapshot of each changed session, keyed by session id.
+            original_block_weeks: Every week each recurring block of those sessions runs in.
+        """
+        self.changes = cast(dict[SessionId, RecordChanges], changes)
+        self.current_sessions = current_sessions
+        self.initial_sessions = initial_sessions
+        self.original_block_weeks = original_block_weeks
+        self.dependency_graph: DependencyGraph | None = None
+
+    @classmethod
+    def from_databases(
+        cls,
+        changes: ChangedRecords,
         current_session: DBSession,
         initial_session: DBSession,
-    ):
+    ) -> Self:
         """Load the changed sessions as they are now and as they were initially.
 
         Args:
@@ -59,23 +81,18 @@ class ExportGraph:
             current_session: Session on the project's current (general) database.
             initial_session: Session on the project's initial database.
         """
-        self.changes = cast(dict[SessionId, RecordChanges], changes)
-        self.dependency_graph: DependencyGraph | None = None
-
-        session_ids = [UUID(hex=session_id) for session_id in self.changes]
-        current_dao = ExportSnapshotDAO(current_session)
-        self.sessions_by_change_key = {
-            session_id.hex: session_data
-            for session_id, session_data in current_dao.get_session_snapshots(session_ids).items()
-        }
-
+        session_ids = [UUID(hex=str(session_id)) for session_id in changes]
+        current_sessions = ExportSnapshotDAO(current_session).get_session_snapshots(session_ids)
         initial_dao = ExportSnapshotDAO(initial_session)
-        self.initial_sessions = {
-            session_id.hex: session_data
-            for session_id, session_data in initial_dao.get_session_snapshots(session_ids).items()
-        }
-        self.original_block_weeks = initial_dao.get_original_block_weeks(
-            {session_data["original_block_id"] for session_data in self.initial_sessions.values()},
+        initial_sessions = initial_dao.get_session_snapshots(session_ids)
+
+        return cls(
+            changes,
+            {session_id.hex: snapshot for session_id, snapshot in current_sessions.items()},
+            {session_id.hex: snapshot for session_id, snapshot in initial_sessions.items()},
+            initial_dao.get_original_block_weeks(
+                {snapshot["original_block_id"] for snapshot in initial_sessions.values()},
+            ),
         )
 
     # -------------------------------------------------------------------
@@ -186,7 +203,7 @@ class ExportGraph:
         }
 
         for session_id in self.changes:
-            session_data = self.sessions_by_change_key.get(session_id)
+            session_data = self.current_sessions.get(session_id)
             if session_data is None:
                 continue
 
@@ -228,7 +245,7 @@ class ExportGraph:
 
         occupancy = self.get_current_occupancy()
         for session_id, changes in self.changes.items():
-            session_data = self.sessions_by_change_key.get(session_id)
+            session_data = self.current_sessions.get(session_id)
             if session_data is None:
                 continue
 
@@ -279,7 +296,7 @@ class ExportGraph:
 
     def get_session_classes(self, session_id: SessionId) -> tuple[str, ...]:
         """Return sorted class codes for a session id."""
-        session_data = self.sessions_by_change_key.get(session_id)
+        session_data = self.current_sessions.get(session_id)
         return tuple(sorted(session_data["classes"])) if session_data else ()
 
     def get_group_classes(self, group: set[SessionId] | list[SessionId]) -> tuple[str, ...]:
@@ -369,7 +386,7 @@ class ExportGraph:
         new_placements: list[tuple[tuple[int, ...], str, str]] = []
 
         for session_id in dependency_group:
-            session_data = self.sessions_by_change_key.get(session_id)
+            session_data = self.current_sessions.get(session_id)
             if session_data is None:
                 return False
 

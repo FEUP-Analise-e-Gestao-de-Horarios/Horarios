@@ -7,22 +7,25 @@ from src.exporter.graph import ExportGraph
 
 class ExportGraphExchangeClassificationTests(TestCase):
     def build_graph(self, start_times: dict[str, tuple[int, int]]) -> ExportGraph:
-        graph = ExportGraph.__new__(ExportGraph)
-        graph.changes = {
-            session_id: {"start_time": {"old": old_start_time, "new": new_start_time}}
-            for session_id, (old_start_time, new_start_time) in start_times.items()
-        }
-        graph.sessions_by_change_key = {
-            session_id: {
-                "id": session_id,
-                "start_time": new_start_time,
-                "duration": 2,
-                "weekday": "monday",
-                "week": "2026-01-05",
-                "classes": [session_id],
-            }
-            for session_id, (_old_start_time, new_start_time) in start_times.items()
-        }
+        graph = ExportGraph(
+            changes={
+                session_id: {"start_time": {"old": old_start_time, "new": new_start_time}}
+                for session_id, (old_start_time, new_start_time) in start_times.items()
+            },
+            current_sessions={
+                session_id: {
+                    "id": session_id,
+                    "start_time": new_start_time,
+                    "duration": 2,
+                    "weekday": "monday",
+                    "week": "2026-01-05",
+                    "classes": [session_id],
+                }
+                for session_id, (_old_start_time, new_start_time) in start_times.items()
+            },
+            initial_sessions={},
+            original_block_weeks={},
+        )
         graph.dependency_graph = nx.DiGraph()
         graph.dependency_graph.add_edges_from([("a", "b"), ("b", "a")])
         return graph
@@ -46,39 +49,40 @@ class ExportGraphExchangeClassificationTests(TestCase):
 
 class ExportGraphWeekScopeTests(TestCase):
     def build_graph(self, changed_session_ids: list[str]) -> ExportGraph:
-        graph = ExportGraph.__new__(ExportGraph)
-        graph.changes = {
-            session_id: {"start_time": {"old": 830, "new": 1000}}
-            for session_id in changed_session_ids
-        }
-        graph.initial_sessions = {
-            "a": {
-                "id": "a",
-                "original_block_id": "block",
-                "week": "2026-01-05",
-                "start_time": 830,
-                "duration": 2,
-                "weekday": "monday",
-                "rooms": [],
-                "teachers": [],
-                "classes": [],
-                "subjects": [],
+        return ExportGraph(
+            changes={
+                session_id: {"start_time": {"old": 830, "new": 1000}}
+                for session_id in changed_session_ids
             },
-            "b": {
-                "id": "b",
-                "original_block_id": "block",
-                "week": "2026-01-12",
-                "start_time": 830,
-                "duration": 2,
-                "weekday": "monday",
-                "rooms": [],
-                "teachers": [],
-                "classes": [],
-                "subjects": [],
+            current_sessions={},
+            initial_sessions={
+                "a": {
+                    "id": "a",
+                    "original_block_id": "block",
+                    "week": "2026-01-05",
+                    "start_time": 830,
+                    "duration": 2,
+                    "weekday": "monday",
+                    "rooms": [],
+                    "teachers": [],
+                    "classes": [],
+                    "subjects": [],
+                },
+                "b": {
+                    "id": "b",
+                    "original_block_id": "block",
+                    "week": "2026-01-12",
+                    "start_time": 830,
+                    "duration": 2,
+                    "weekday": "monday",
+                    "rooms": [],
+                    "teachers": [],
+                    "classes": [],
+                    "subjects": [],
+                },
             },
-        }
-        graph.original_block_weeks = {"block": ["2026-01-05", "2026-01-12"]}
-        return graph
+            original_block_weeks={"block": ["2026-01-05", "2026-01-12"]},
+        )
 
     def test_marks_change_as_all_weeks_when_block_is_fully_changed(self) -> None:
         graph = self.build_graph(["a", "b"])

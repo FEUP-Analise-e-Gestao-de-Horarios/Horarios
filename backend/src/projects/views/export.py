@@ -49,7 +49,7 @@ class ProjectExportView(View):
             rooms_conflicts = RoomDAO(db_session).get_conflicting_slots()
             teacher_conflicts = TeacherDAO(db_session).get_conflicting_slots()
             classes_conflicts = ClassDAO(db_session).get_conflicting_slots()
-            modification_steps = ExportGraph(
+            modification_steps = ExportGraph.from_databases(
                 modifications,
                 db_session,
                 initial_session,

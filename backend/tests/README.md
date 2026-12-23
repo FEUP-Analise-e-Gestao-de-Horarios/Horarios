@@ -28,7 +28,7 @@ tests/
   session cells, ...), so no captured pages or network are needed. The scraper
   tests swap in a fake `requests.Session`.
 - **Exporter unit** tests (`unit/exporter/`) cover `src.exporter` as pure logic:
-  the graph utilities/types, the `ExportGraph` algorithm (built via `__new__`),
+  the graph utilities/types, the `ExportGraph` algorithm (built from in-memory data),
   and the pydantic schemas.
 - **Integration** tests drive endpoints end to end via the Django test client,
   backed by a real, seeded, per-project SQLite file. Example:

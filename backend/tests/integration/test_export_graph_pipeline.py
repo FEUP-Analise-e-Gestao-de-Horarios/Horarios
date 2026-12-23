@@ -40,7 +40,7 @@ def build_graph(project_id: int) -> tuple[dict, ExportGraph]:
             changes = dao.get_changes_only(alias)
 
         with get_session(initial_db(project_id)) as initial_session:
-            graph = ExportGraph(changes, session, initial_session)
+            graph = ExportGraph.from_databases(changes, session, initial_session)
 
     return changes, graph
 

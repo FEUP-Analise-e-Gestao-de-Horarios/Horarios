@@ -1,10 +1,9 @@
 """Unit tests for :class:`src.exporter.graph.ExportGraph` pure logic.
 
 These exercise the graph algorithm without a database by constructing an
-``ExportGraph`` via ``__new__`` and setting only the attributes each method
-reads (the same technique ``tests/integration/test_exporter_app.py`` uses). The
-end-to-end pipeline against a real seeded database is covered separately in
-``tests/integration/test_export_graph_pipeline.py``.
+``ExportGraph`` from in-memory changes and snapshots, giving only the data each
+method reads. The end-to-end pipeline against a real seeded database is covered
+separately in ``tests/integration/test_export_graph_pipeline.py``.
 """
 
 import datetime
@@ -22,12 +21,21 @@ from src.exporter.graph_types import (
 from src.projects.projects_db.schemas.weekday import WeekDay
 
 
-def make_graph(**attrs: object) -> ExportGraph:
-    """Build an uninitialized ``ExportGraph`` with the given attributes set."""
-    graph = ExportGraph.__new__(ExportGraph)
-    graph.dependency_graph = None
-    for name, value in attrs.items():
-        setattr(graph, name, value)
+def make_graph(
+    changes: dict | None = None,
+    current_sessions: dict | None = None,
+    initial_sessions: dict | None = None,
+    original_block_weeks: dict | None = None,
+    dependency_graph: nx.DiGraph | None = None,
+) -> ExportGraph:
+    """Build an ``ExportGraph`` from in-memory data, leaving anything not given empty."""
+    graph = ExportGraph(
+        changes or {},
+        current_sessions or {},
+        initial_sessions or {},
+        original_block_weeks or {},
+    )
+    graph.dependency_graph = dependency_graph
     return graph
 
 
@@ -306,7 +314,7 @@ def test_build_change_dependency_graph_links_mover_to_slot_occupant() -> None:
             "A": {"start_time": {"old": 830, "new": 1000}},
             "B": {"start_time": {"old": 1130, "new": 830}},
         },
-        sessions_by_change_key={"A": _room_session("A", 1000), "B": _room_session("B", 830)},
+        current_sessions={"A": _room_session("A", 1000), "B": _room_session("B", 830)},
     )
 
     dependency_graph = graph.build_change_dependency_graph()
@@ -321,7 +329,7 @@ def test_build_change_dependency_graph_ignores_self_dependency() -> None:
     # no self-edge should be created.
     graph = make_graph(
         changes={"A": {"start_time": {"old": 830, "new": 900}}},
-        sessions_by_change_key={"A": _room_session("A", 900, duration=2)},
+        current_sessions={"A": _room_session("A", 900, duration=2)},
     )
 
     dependency_graph = graph.build_change_dependency_graph()
@@ -336,7 +344,7 @@ def test_build_change_dependency_graph_skips_changes_without_snapshot() -> None:
             "A": {"start_time": {"old": 830, "new": 1000}},
             "X": {"start_time": {"old": 1130, "new": 830}},
         },
-        sessions_by_change_key={"A": _room_session("A", 1000)},
+        current_sessions={"A": _room_session("A", 1000)},
     )
 
     dependency_graph = graph.build_change_dependency_graph()
@@ -405,7 +413,7 @@ def test_order_change_groups_clusters_by_shared_classes() -> None:
     dependency_graph.add_nodes_from(["A", "B", "C"])
     graph = make_graph(
         dependency_graph=dependency_graph,
-        sessions_by_change_key={
+        current_sessions={
             "A": {"classes": ["X"]},
             "B": {"classes": ["Y"]},
             "C": {"classes": ["X"]},
@@ -422,7 +430,7 @@ def test_order_change_groups_respects_dependency_order() -> None:
     dependency_graph.add_edges_from([("A", "B")])
     graph = make_graph(
         dependency_graph=dependency_graph,
-        sessions_by_change_key={"A": {"classes": ["X"]}, "B": {"classes": ["Y"]}},
+        current_sessions={"A": {"classes": ["X"]}, "B": {"classes": ["Y"]}},
     )
 
     groups = graph.order_change_groups_using_graph()
@@ -433,7 +441,7 @@ def test_order_change_groups_respects_dependency_order() -> None:
 
 def test_topological_sort_by_classes_prefers_class_overlap_then_stable_order() -> None:
     graph = make_graph(
-        sessions_by_change_key={
+        current_sessions={
             "A": {"classes": ["X"]},
             "B": {"classes": ["Y"]},
             "C": {"classes": ["X"]},
@@ -454,7 +462,7 @@ def test_topological_sort_by_classes_prefers_class_overlap_then_stable_order() -
 
 def test_topological_sort_by_classes_keeps_dependencies_ahead_of_class_overlap() -> None:
     graph = make_graph(
-        sessions_by_change_key={
+        current_sessions={
             "A": {"classes": ["X"]},
             "B": {"classes": ["Y"]},
             "C": {"classes": ["X"]},
@@ -482,7 +490,7 @@ def _swap_graph(start_times: dict[str, tuple[int, int]]) -> ExportGraph:
             session_id: {"start_time": {"old": old, "new": new}}
             for session_id, (old, new) in start_times.items()
         },
-        sessions_by_change_key={
+        current_sessions={
             session_id: {
                 "id": session_id,
                 "start_time": new,
@@ -514,7 +522,7 @@ def test_is_exact_time_exchange_false_for_single_session_group() -> None:
 
 def test_is_exact_time_exchange_false_when_session_missing_from_snapshots() -> None:
     graph = _swap_graph({"a": (830, 1000), "b": (1000, 830)})
-    graph.sessions_by_change_key.pop("b")
+    graph.current_sessions.pop("b")
     assert graph.is_exact_time_exchange(["a", "b"]) is False
 
 
@@ -631,19 +639,19 @@ def test_get_public_session_data_strips_graph_only_id_fields() -> None:
 
 def test_get_session_classes_sorted_string_tuple() -> None:
     graph = make_graph(
-        sessions_by_change_key={"s1": {"classes": ["1LEIC02", "1LEIC01"]}},
+        current_sessions={"s1": {"classes": ["1LEIC02", "1LEIC01"]}},
     )
     assert graph.get_session_classes("s1") == ("1LEIC01", "1LEIC02")
 
 
 def test_get_session_classes_empty_for_unknown_session() -> None:
-    graph = make_graph(sessions_by_change_key={})
+    graph = make_graph(current_sessions={})
     assert graph.get_session_classes("missing") == ()
 
 
 def test_get_group_classes_unions_across_sessions() -> None:
     graph = make_graph(
-        sessions_by_change_key={
+        current_sessions={
             "s1": {"classes": ["X"]},
             "s2": {"classes": ["Y", "X"]},
         },
@@ -653,7 +661,7 @@ def test_get_group_classes_unions_across_sessions() -> None:
 
 def test_sort_group_by_classes_orders_by_classes_then_id() -> None:
     graph = make_graph(
-        sessions_by_change_key={
+        current_sessions={
             "s2": {"classes": ["X"]},
             "s1": {"classes": ["X"]},
             "s3": {"classes": ["Y"]},
@@ -714,7 +722,7 @@ def test_build_modification_steps_single_move_step() -> None:
         changes=changes,
         initial_sessions={"a": _snapshot("a", original_block_id="block")},
         original_block_weeks={"block": ["2026-01-05"]},
-        sessions_by_change_key={},
+        current_sessions={},
         dependency_graph=_independent_changes("a"),
     )
 
@@ -748,7 +756,7 @@ def test_build_modification_steps_groups_recurring_block_across_weeks() -> None:
             "b": _snapshot("b", original_block_id="block", week="2026-01-12"),
         },
         original_block_weeks={"block": ["2026-01-05", "2026-01-12"]},
-        sessions_by_change_key={},
+        current_sessions={},
         dependency_graph=_independent_changes("a", "b"),
     )
 
@@ -769,7 +777,7 @@ def test_build_modification_steps_partial_block_is_not_all_weeks() -> None:
         changes=changes,
         initial_sessions={"a": _snapshot("a", original_block_id="block", week="2026-01-05")},
         original_block_weeks={"block": ["2026-01-05", "2026-01-12"]},
-        sessions_by_change_key={},
+        current_sessions={},
         dependency_graph=_independent_changes("a"),
     )
 
@@ -790,7 +798,7 @@ def test_build_modification_steps_distinct_changes_stay_separate() -> None:
             "b": _snapshot("b", original_block_id="block_b", week="2026-01-05"),
         },
         original_block_weeks={"block_a": ["2026-01-05"], "block_b": ["2026-01-05"]},
-        sessions_by_change_key={},
+        current_sessions={},
         dependency_graph=_independent_changes("a", "b"),
     )
 
@@ -819,7 +827,7 @@ def test_build_modification_steps_exchange_type_wins_within_group() -> None:
             "b1": _snapshot("b1", original_block_id="y", week="2026-01-05", start_time=1000),
         },
         original_block_weeks={"x": ["2026-01-05", "2026-01-12"], "y": ["2026-01-05"]},
-        sessions_by_change_key={
+        current_sessions={
             "a1": _snapshot("a1", week="2026-01-05", start_time=1000),
             "a2": _snapshot("a2", week="2026-01-12", start_time=1000),
             "b1": _snapshot("b1", week="2026-01-05", start_time=830),
