@@ -14,7 +14,6 @@ type ChangeBucket = dict[str, GraphValue]
 type SessionChanges = dict[str, GraphValue]
 type DependencyMap = dict[SessionId, list[SessionId]]
 type DependencyConflictMap = dict[SessionId, dict[SessionId, list[str]]]
-type OrderedModification = tuple[SessionId, str]
 type ResourceOccupancy = dict[ResourceNode, list[SessionId]]
 type ExportGraphStep = dict[str, GraphValue]
 

@@ -57,10 +57,10 @@ class ExportGraph:
         session_ids = self.change_session_ids()
         with get_session(general_db(project_id)) as session:
             current_loader = ExportGraphSnapshotLoader(session)
-            self.sessions_by_id = current_loader.load_sessions_by_id(session_ids)
+            current_by_id = current_loader.load_sessions_by_id(session_ids)
             self.sessions_by_change_key = {
                 normalize_id(session_id): session_data
-                for session_id, session_data in self.sessions_by_id.items()
+                for session_id, session_data in current_by_id.items()
             }
 
         with get_session(initial_db(project_id)) as session:
@@ -74,7 +74,6 @@ class ExportGraph:
                 {
                     session_data["original_block_id"]
                     for session_data in self.initial_sessions.values()
-                    if session_data.get("original_block_id") is not None
                 },
             )
 
@@ -333,27 +332,13 @@ class ExportGraph:
         """Return a comparable key for one session's occupied time slots."""
         return (placement.time_slots, str(placement.weekday), str(placement.week))
 
-    def build_modification_steps(
-        self,
-        ordered_modifications: list[tuple[SessionId, str]] | None = None,
-    ) -> list[ExportGraphStep]:
+    def build_modification_steps(self) -> list[ExportGraphStep]:
         """Return export-ready modification steps with dependencies and session data."""
-        use_graph = ordered_modifications is None
-        if ordered_modifications is None:
-            ordered_modifications = self.get_graph_ordered_modifications()
-
-        dependencies = self.get_dependencies() if use_graph else self.get_empty_dependencies()
-        dependency_conflicts = self.get_dependency_conflicts() if use_graph else {}
-        change_key_by_session_id = {
-            normalize_id(session_id): session_id for session_id in self.changes
-        }
+        dependencies = self.get_dependencies()
+        dependency_conflicts = self.get_dependency_conflicts()
         grouped_steps: dict[tuple[str, str], ExportGraphStep] = {}
 
-        for raw_session_id, step_type in ordered_modifications:
-            session_id = change_key_by_session_id.get(normalize_id(raw_session_id))
-            if session_id is None:
-                continue
-
+        for session_id, step_type in self.get_graph_ordered_modifications():
             key = self.get_session_group_key(session_id)
             step = grouped_steps.setdefault(
                 key,
@@ -382,13 +367,9 @@ class ExportGraph:
             for step in grouped_steps.values()
         ]
 
-    def get_empty_dependencies(self) -> DependencyMap:
-        """Return an empty dependency mapping for table-ordered export steps."""
-        return {session_id: [] for session_id in self.changes}
-
     def get_session_group_key(self, session_id: SessionId) -> tuple[str, str]:
         """Return the recurring-block key used to group export changes."""
-        block_id = self.initial_sessions[normalize_id(session_id)].get("original_block_id")
+        block_id = self.initial_sessions[normalize_id(session_id)]["original_block_id"]
         changes_key = str(jsonable(self.groupable_changes(self.changes[session_id])))
         return (normalize_id(block_id), changes_key)
 
@@ -397,7 +378,7 @@ class ExportGraph:
         session_ids: list[SessionId],
         step_type: str,
         dependencies: DependencyMap,
-        dependency_conflicts: DependencyConflictMap | None = None,
+        dependency_conflicts: DependencyConflictMap,
     ) -> ExportGraphStep:
         """Build one export step from already grouped changed sessions."""
         return {
@@ -409,7 +390,7 @@ class ExportGraph:
         self,
         session_ids: list[SessionId],
         dependencies: DependencyMap,
-        dependency_conflicts: DependencyConflictMap | None = None,
+        dependency_conflicts: DependencyConflictMap,
     ) -> ExportGraphStep:
         """Return one frontend-ready recurring-block modification group."""
         sorted_session_ids = self.sort_session_ids_by_week(session_ids)
@@ -419,8 +400,8 @@ class ExportGraph:
             str(self.initial_sessions[normalize_id(session_id)]["week"])
             for session_id in sorted_session_ids
         ]
-        original_block_id = representative_session.get("original_block_id", representative_id)
-        all_block_weeks = self.get_original_block_weeks(original_block_id)
+        original_block_id = representative_session["original_block_id"]
+        all_block_weeks = self.original_block_weeks[normalize_id(original_block_id)]
 
         return {
             "original_block_id": original_block_id,
@@ -440,7 +421,7 @@ class ExportGraph:
             ),
             "dependency_conflicts": self.build_dependency_conflicts(
                 sorted_session_ids,
-                dependency_conflicts or {},
+                dependency_conflicts,
             ),
             "session": representative_session,
         }
@@ -456,24 +437,6 @@ class ExportGraph:
             for dependency, kinds in dependency_conflicts.get(session_id, {}).items()
             if dependency not in session_ids
         }
-
-    def get_original_block_weeks(self, original_block_id: GraphPrimitive) -> list[GraphPrimitive]:
-        """Return every week represented by one recurring original block."""
-        normalized_block_id = normalize_id(original_block_id)
-        if (
-            hasattr(self, "original_block_weeks")
-            and normalized_block_id in self.original_block_weeks
-        ):
-            return self.original_block_weeks[normalized_block_id]
-
-        weeks = [
-            session_data["week"]
-            for session_data in self.initial_sessions.values()
-            if normalize_id(session_data.get("original_block_id", session_data["id"]))
-            == normalized_block_id
-        ]
-
-        return weeks or [self.initial_sessions[normalized_block_id]["week"]]
 
     def sort_session_ids_by_week(self, session_ids: list[SessionId]) -> list[SessionId]:
         """Sort session ids by their public week and then by id."""
@@ -610,9 +573,6 @@ class ExportGraph:
                 if in_degrees[successor] == 0:
                     add_ready(successor)
 
-        if len(ordered) != condensed_graph.number_of_nodes():
-            raise nx.NetworkXUnfeasible("Dependency graph contains a cycle.")
-
         return ordered
 
     def build_graph(self) -> nx.DiGraph:
@@ -620,35 +580,16 @@ class ExportGraph:
         self.dependency_graph = self.build_change_dependency_graph()
         return self.dependency_graph
 
-    def get_dependencies(
-        self,
-        *,
-        transitive: bool = False,
-    ) -> DependencyMap:
-        """Return prerequisite changes for each changed-session node.
-
-        Args:
-            transitive: If false, include only direct prerequisites. If true,
-                include the full chain of prerequisites.
-        """
+    def get_dependencies(self) -> DependencyMap:
+        """Return the direct prerequisite changes of every changed session."""
         if self.dependency_graph is None:
             self.build_graph()
 
         assert self.dependency_graph is not None
-        dependencies: DependencyMap = {}
-
-        for node in self.dependency_graph.nodes:
-            if transitive:
-                node_dependencies = cast(set[SessionId], nx.ancestors(self.dependency_graph, node))
-            else:
-                node_dependencies = cast(
-                    list[SessionId],
-                    self.dependency_graph.predecessors(node),
-                )
-
-            dependencies[cast(SessionId, node)] = sorted(node_dependencies, key=str)
-
-        return dependencies
+        return {
+            node: sorted(self.dependency_graph.predecessors(node), key=str)
+            for node in self.dependency_graph.nodes
+        }
 
     def get_dependency_conflicts(self) -> DependencyConflictMap:
         """Return the resource kinds behind each direct prerequisite of every change."""

@@ -10,7 +10,7 @@ end-to-end pipeline against a real seeded database is covered separately in
 import datetime
 
 import networkx as nx
-from pytest import mark, raises
+from pytest import mark
 
 from src.exporter.export_graph import ExportGraph
 from src.exporter.export_graph_types import (
@@ -366,14 +366,6 @@ def test_get_dependencies_direct_predecessors_only() -> None:
     assert deps["C"] == ["B"]
 
 
-def test_get_dependencies_transitive_includes_full_chain() -> None:
-    graph = make_graph(dependency_graph=_chain_graph())
-    deps = graph.get_dependencies(transitive=True)
-    assert deps["A"] == []
-    assert deps["B"] == ["A"]
-    assert deps["C"] == ["A", "B"]
-
-
 # ---------------------------------------------------------------------------
 # -- get_dependency_conflicts
 # ---------------------------------------------------------------------------
@@ -439,17 +431,6 @@ def test_order_change_groups_respects_dependency_order() -> None:
 
     # A depends on B, so B must be ordered before A (predecessors first).
     assert groups == [["A"], ["B"]]
-
-
-def test_topological_sort_by_classes_raises_on_cycle() -> None:
-    graph = make_graph(sessions_by_change_key={})
-    cyclic = nx.DiGraph()
-    cyclic.add_node(0, members={"A"})
-    cyclic.add_node(1, members={"B"})
-    cyclic.add_edges_from([(0, 1), (1, 0)])
-
-    with raises(nx.NetworkXUnfeasible):
-        graph.topological_sort_by_classes(cyclic)
 
 
 def test_topological_sort_by_classes_prefers_class_overlap_then_stable_order() -> None:
@@ -684,31 +665,6 @@ def test_sort_group_by_classes_orders_by_classes_then_id() -> None:
 
 
 # ---------------------------------------------------------------------------
-# -- original block weeks
-# ---------------------------------------------------------------------------
-
-
-def test_get_original_block_weeks_uses_preloaded_map() -> None:
-    graph = make_graph(
-        original_block_weeks={"block": ["2026-01-05", "2026-01-12"]},
-        initial_sessions={},
-    )
-    assert graph.get_original_block_weeks("block") == ["2026-01-05", "2026-01-12"]
-
-
-def test_get_original_block_weeks_falls_back_to_initial_sessions() -> None:
-    graph = make_graph(
-        original_block_weeks={},
-        initial_sessions={
-            "a": {"id": "a", "original_block_id": "block", "week": "2026-01-05"},
-            "b": {"id": "b", "original_block_id": "block", "week": "2026-01-12"},
-            "c": {"id": "c", "original_block_id": "other", "week": "2026-01-05"},
-        },
-    )
-    assert graph.get_original_block_weeks("block") == ["2026-01-05", "2026-01-12"]
-
-
-# ---------------------------------------------------------------------------
 # -- sort_session_ids_by_week / build_group_modifications
 # ---------------------------------------------------------------------------
 
@@ -743,8 +699,15 @@ def test_build_group_modifications_drops_week_for_recurring_group() -> None:
 
 
 # ---------------------------------------------------------------------------
-# -- build_modification_steps (table-ordered path, no dependency graph)
+# -- build_modification_steps
 # ---------------------------------------------------------------------------
+
+
+def _independent_changes(*session_ids: str) -> nx.DiGraph:
+    """Dependency graph in which no change depends on another."""
+    dependency_graph = nx.DiGraph()
+    dependency_graph.add_nodes_from(session_ids)
+    return dependency_graph
 
 
 def test_build_modification_steps_single_move_step() -> None:
@@ -753,9 +716,11 @@ def test_build_modification_steps_single_move_step() -> None:
         changes=changes,
         initial_sessions={"a": _snapshot("a", original_block_id="block")},
         original_block_weeks={"block": ["2026-01-05"]},
+        sessions_by_change_key={},
+        dependency_graph=_independent_changes("a"),
     )
 
-    steps = graph.build_modification_steps([("a", "move")])
+    steps = graph.build_modification_steps()
 
     assert len(steps) == 1
     step = steps[0]
@@ -785,9 +750,11 @@ def test_build_modification_steps_groups_recurring_block_across_weeks() -> None:
             "b": _snapshot("b", original_block_id="block", week="2026-01-12"),
         },
         original_block_weeks={"block": ["2026-01-05", "2026-01-12"]},
+        sessions_by_change_key={},
+        dependency_graph=_independent_changes("a", "b"),
     )
 
-    steps = graph.build_modification_steps([("a", "move"), ("b", "move")])
+    steps = graph.build_modification_steps()
 
     # Same block + same groupable change -> one grouped step across both weeks.
     assert len(steps) == 1
@@ -804,9 +771,11 @@ def test_build_modification_steps_partial_block_is_not_all_weeks() -> None:
         changes=changes,
         initial_sessions={"a": _snapshot("a", original_block_id="block", week="2026-01-05")},
         original_block_weeks={"block": ["2026-01-05", "2026-01-12"]},
+        sessions_by_change_key={},
+        dependency_graph=_independent_changes("a"),
     )
 
-    steps = graph.build_modification_steps([("a", "move")])
+    steps = graph.build_modification_steps()
 
     assert steps[0]["applies_to_all_weeks"] is False
 
@@ -819,26 +788,49 @@ def test_build_modification_steps_distinct_changes_stay_separate() -> None:
     graph = make_graph(
         changes=changes,
         initial_sessions={
-            "a": _snapshot("a", original_block_id="block-a", week="2026-01-05"),
-            "b": _snapshot("b", original_block_id="block-b", week="2026-01-05"),
+            "a": _snapshot("a", original_block_id="block_a", week="2026-01-05"),
+            "b": _snapshot("b", original_block_id="block_b", week="2026-01-05"),
         },
-        original_block_weeks={"block-a": ["2026-01-05"], "block-b": ["2026-01-05"]},
+        original_block_weeks={"block_a": ["2026-01-05"], "block_b": ["2026-01-05"]},
+        sessions_by_change_key={},
+        dependency_graph=_independent_changes("a", "b"),
     )
 
-    steps = graph.build_modification_steps([("a", "move"), ("b", "move")])
+    steps = graph.build_modification_steps()
 
     assert len(steps) == 2
     assert {tuple(step["session_ids"]) for step in steps} == {("a",), ("b",)}
 
 
 def test_build_modification_steps_exchange_type_wins_within_group() -> None:
-    changes = {"a": {"start_time": {"old": 830, "new": 1000}}}
+    # Block x moves 08:30 -> 10:00 in both weeks, but only in the first week does
+    # it swap places with block y. The grouped step for x is still an exchange.
+    changes = {
+        "a1": {"start_time": {"old": 830, "new": 1000}},
+        "a2": {"start_time": {"old": 830, "new": 1000}},
+        "b1": {"start_time": {"old": 1000, "new": 830}},
+    }
+    dependency_graph = _independent_changes("a1", "a2", "b1")
+    dependency_graph.add_edge("a1", "b1", conflict_kinds={"room"})
+    dependency_graph.add_edge("b1", "a1", conflict_kinds={"room"})
     graph = make_graph(
         changes=changes,
-        initial_sessions={"a": _snapshot("a", original_block_id="block")},
-        original_block_weeks={"block": ["2026-01-05"]},
+        initial_sessions={
+            "a1": _snapshot("a1", original_block_id="x", week="2026-01-05"),
+            "a2": _snapshot("a2", original_block_id="x", week="2026-01-12"),
+            "b1": _snapshot("b1", original_block_id="y", week="2026-01-05", start_time=1000),
+        },
+        original_block_weeks={"x": ["2026-01-05", "2026-01-12"], "y": ["2026-01-05"]},
+        sessions_by_change_key={
+            "a1": _snapshot("a1", week="2026-01-05", start_time=1000),
+            "a2": _snapshot("a2", week="2026-01-12", start_time=1000),
+            "b1": _snapshot("b1", week="2026-01-05", start_time=830),
+        },
+        dependency_graph=dependency_graph,
     )
 
-    steps = graph.build_modification_steps([("a", "exchange")])
+    steps = {step["original_block_id"]: step for step in graph.build_modification_steps()}
 
-    assert steps[0]["type"] == "exchange"
+    assert steps["x"]["session_ids"] == ["a1", "a2"]
+    assert steps["x"]["type"] == "exchange"
+    assert steps["y"]["type"] == "exchange"

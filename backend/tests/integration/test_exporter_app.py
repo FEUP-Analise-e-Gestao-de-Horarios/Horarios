@@ -77,18 +77,19 @@ class ExportGraphWeekScopeTests(TestCase):
                 "subjects": [],
             },
         }
+        graph.original_block_weeks = {"block": ["2026-01-05", "2026-01-12"]}
         return graph
 
     def test_marks_change_as_all_weeks_when_block_is_fully_changed(self) -> None:
         graph = self.build_graph(["a", "b"])
 
-        group = graph.build_session_group(["a", "b"], {"a": [], "b": []})
+        group = graph.build_session_group(["a", "b"], {"a": [], "b": []}, {})
 
         self.assertTrue(group["applies_to_all_weeks"])
 
     def test_marks_change_as_partial_when_only_some_block_weeks_change(self) -> None:
         graph = self.build_graph(["a"])
 
-        group = graph.build_session_group(["a"], {"a": []})
+        group = graph.build_session_group(["a"], {"a": []}, {})
 
         self.assertFalse(group["applies_to_all_weeks"])
