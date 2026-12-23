@@ -1,3 +1,4 @@
+import heapq
 import itertools
 from collections import defaultdict
 from datetime import timedelta
@@ -578,37 +579,39 @@ class ExportGraph:
         emitted immediately before it.
         """
         in_degrees = dict(condensed_graph.in_degree())
-        ready = [node for node, degree in in_degrees.items() if degree == 0]
+        ready: dict[tuple[str, ...], list[tuple[tuple[str, ...], int]]] = {}
         ordered = []
         previous_classes: set[str] = set()
 
-        # A group's classes and session ids never change, so work them out once.
-        # Only its overlap with the previously emitted group differs between steps.
-        group_classes: dict[int, tuple[str, ...]] = {}
-        group_session_ids: dict[int, tuple[str, ...]] = {}
-        for component, members in condensed_graph.nodes(data="members"):
-            group_classes[component] = self.get_group_classes(members)
-            group_session_ids[component] = tuple(sorted(str(session_id) for session_id in members))
-
-        def priority_key(component: int) -> tuple[int, tuple[str, ...], tuple[str, ...]]:
-            """Prefer class continuity, then a stable order by class codes and ids."""
-            classes = group_classes[component]
-            return (
-                -len(previous_classes.intersection(classes)),
-                classes,
-                group_session_ids[component],
+        def add_ready(component: int) -> None:
+            """Queue a dependency-safe group under its classes, ordered by session ids."""
+            members = condensed_graph.nodes[component]["members"]
+            heapq.heappush(
+                ready.setdefault(self.get_group_classes(members), []),
+                (tuple(sorted(str(session_id) for session_id in members)), component),
             )
 
+        def priority_key(classes: tuple[str, ...]) -> tuple[int, tuple[str, ...]]:
+            """Prefer class continuity, then a stable order by class codes."""
+            return (-len(previous_classes.intersection(classes)), classes)
+
+        for component, degree in in_degrees.items():
+            if degree == 0:
+                add_ready(component)
+
         while ready:
-            component = min(ready, key=priority_key)
-            ready.remove(component)
+            classes = min(ready, key=priority_key)
+            _session_ids, component = heapq.heappop(ready[classes])
+            if not ready[classes]:
+                del ready[classes]
+
             ordered.append(component)
-            previous_classes = set(group_classes[component])
+            previous_classes = set(classes)
 
             for successor in condensed_graph.successors(component):
                 in_degrees[successor] -= 1
                 if in_degrees[successor] == 0:
-                    ready.append(successor)
+                    add_ready(successor)
 
         if len(ordered) != condensed_graph.number_of_nodes():
             raise nx.NetworkXUnfeasible("Dependency graph contains a cycle.")
