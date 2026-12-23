@@ -3,7 +3,7 @@
 These seed the ``initial`` and ``general`` SQLite files, run the exact diff the
 endpoint runs (``SessionDAO.get_changes_only`` across an ``ATTACH``-ed initial
 database), feed the result to ``ExportGraph`` and assert on the modification
-steps. This exercises the loader (``ExportGraphSnapshotLoader``), the
+steps. This exercises the snapshot queries (``ExportSnapshotDAO``), the
 dependency graph, move/exchange classification and recurring-block grouping
 end to end — everything except the HTTP layer, which ``test_export_endpoint.py``
 covers.
@@ -39,7 +39,10 @@ def build_graph(project_id: int) -> tuple[dict, ExportGraph]:
         with DatabaseDiffDAO(session).attached_db(initial_db(project_id)) as alias:
             changes = dao.get_changes_only(alias)
 
-    return changes, ExportGraph(changes, project_id)
+        with get_session(initial_db(project_id)) as initial_session:
+            graph = ExportGraph(changes, session, initial_session)
+
+    return changes, graph
 
 
 # ---------------------------------------------------------------------------

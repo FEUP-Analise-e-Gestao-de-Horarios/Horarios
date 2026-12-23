@@ -36,7 +36,10 @@ class ProjectExportView(View):
     @require_auth
     @require_project
     def post(self, request: HttpRequest, project_id: int) -> HttpResponse:
-        with get_project_session(general_db(project_id)) as db_session:
+        with (
+            get_project_session(general_db(project_id)) as db_session,
+            get_project_session(initial_db(project_id)) as initial_session,
+        ):
             session_dao = SessionDAO(db_session)
 
             with DatabaseDiffDAO(db_session).attached_db(initial_db(project_id)) as alias:
@@ -46,7 +49,11 @@ class ProjectExportView(View):
             rooms_conflicts = RoomDAO(db_session).get_conflicting_slots()
             teacher_conflicts = TeacherDAO(db_session).get_conflicting_slots()
             classes_conflicts = ClassDAO(db_session).get_conflicting_slots()
-            modification_steps = ExportGraph(modifications, project_id).build_modification_steps()
+            modification_steps = ExportGraph(
+                modifications,
+                db_session,
+                initial_session,
+            ).build_modification_steps()
 
             data = ProjectExportPayload.model_validate(
                 {

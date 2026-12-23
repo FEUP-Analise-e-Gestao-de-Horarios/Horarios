@@ -6,8 +6,8 @@ from typing import cast
 from uuid import UUID
 
 import networkx as nx
+from sqlalchemy.orm import Session as DBSession
 
-from src.exporter.export_graph_loaders import ExportGraphSnapshotLoader
 from src.exporter.export_graph_types import (
     RESOURCE_SPECS,
     ChangeBucket,
@@ -36,46 +36,44 @@ from src.exporter.export_graph_utils import (
 )
 from src.exporter.schemas import ExportModificationStep, ExportSessionSnapshot
 from src.projects.projects_db.dao.database_diff_dao import ChangedRecords
-from src.projects.projects_db.paths import general_db, initial_db
-from src.projects.projects_db.registry import get_session
+from src.projects.projects_db.dao.export_snapshot_dao import ExportSnapshotDAO
 from src.projects.projects_db.schemas.weekday import WeekDay
 
 
 class ExportGraph:
     """Build dependency-aware export steps for modified timetable sessions."""
 
-    def __init__(self, changes: ChangedRecords, project_id: int):
-        """Load modified sessions and the current timetable data for a project.
+    def __init__(
+        self,
+        changes: ChangedRecords,
+        current_session: DBSession,
+        initial_session: DBSession,
+    ):
+        """Load the changed sessions as they are now and as they were initially.
 
         Args:
             changes: Field-level changes keyed by session id.
-            project_id: Project whose general database should be inspected.
+            current_session: Session on the project's current (general) database.
+            initial_session: Session on the project's initial database.
         """
         self.changes = cast(dict[SessionId, SessionChanges], changes)
         self.dependency_graph: nx.DiGraph | None = None
 
         session_ids = self.change_session_ids()
-        with get_session(general_db(project_id)) as session:
-            current_loader = ExportGraphSnapshotLoader(session)
-            current_by_id = current_loader.load_sessions_by_id(session_ids)
-            self.sessions_by_change_key = {
-                normalize_id(session_id): session_data
-                for session_id, session_data in current_by_id.items()
-            }
+        current_dao = ExportSnapshotDAO(current_session)
+        self.sessions_by_change_key = {
+            normalize_id(session_id): session_data
+            for session_id, session_data in current_dao.get_session_snapshots(session_ids).items()
+        }
 
-        with get_session(initial_db(project_id)) as session:
-            initial_loader = ExportGraphSnapshotLoader(session)
-            initial_by_id = initial_loader.load_sessions_by_id(session_ids)
-            self.initial_sessions = {
-                normalize_id(session_id): session_data
-                for session_id, session_data in initial_by_id.items()
-            }
-            self.original_block_weeks = initial_loader.load_original_block_weeks(
-                {
-                    session_data["original_block_id"]
-                    for session_data in self.initial_sessions.values()
-                },
-            )
+        initial_dao = ExportSnapshotDAO(initial_session)
+        self.initial_sessions = {
+            normalize_id(session_id): session_data
+            for session_id, session_data in initial_dao.get_session_snapshots(session_ids).items()
+        }
+        self.original_block_weeks = initial_dao.get_original_block_weeks(
+            {session_data["original_block_id"] for session_data in self.initial_sessions.values()},
+        )
 
     def change_session_ids(self) -> list[UUID]:
         """Return changed session ids in database UUID form."""

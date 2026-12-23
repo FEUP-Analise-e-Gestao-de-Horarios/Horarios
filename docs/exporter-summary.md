@@ -140,7 +140,7 @@ To do that, `ExportGraph`:
 
 #### Session snapshots and occupancy
 
-Snapshot loading is handled by `ExportGraphSnapshotLoader` in `backend/src/exporter/export_graph_loaders.py`.
+Snapshot loading is handled by `ExportSnapshotDAO` in `backend/src/projects/projects_db/dao/export_snapshot_dao.py`. The export view opens a session on each database and passes both to `ExportGraph`.
 
 For each changed session, the loader builds a public snapshot that includes:
 
@@ -409,7 +409,7 @@ Recurring sessions are grouped by original block and shared modifications, with 
 
 Beyond the main request/response and UI files, a few supporting files are relevant to understanding or testing the exporter:
 
-- `backend/src/exporter/export_graph_loaders.py`: loads session snapshots for graph construction;
+- `backend/src/projects/projects_db/dao/export_snapshot_dao.py`: loads session snapshots for graph construction;
 - `backend/src/exporter/export_graph_types.py`: shared typed structures for placements, resource movements, and graph nodes;
 - `frontend/src/types/exporter.ts`: frontend type definitions for the export payload;
 - `frontend/src/utils/exporter/conflicts.ts`: conflict lookups and anchor generation;

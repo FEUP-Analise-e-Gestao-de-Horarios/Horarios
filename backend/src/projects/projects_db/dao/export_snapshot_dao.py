@@ -1,10 +1,12 @@
 from collections import defaultdict
+from collections.abc import Collection
+from datetime import date
+from typing import Any
+from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session as DBSession
 
-from src.exporter.export_graph_types import GraphPrimitive, SessionId, SessionSnapshot
-from src.exporter.export_graph_utils import normalize_id, to_uuid
 from src.projects.projects_db.models._secondary_tables import session_rooms, session_teachers
 from src.projects.projects_db.models.class_ import Class
 from src.projects.projects_db.models.room import Room
@@ -13,18 +15,23 @@ from src.projects.projects_db.models.session_class_subject import SessionClassSu
 from src.projects.projects_db.models.subject import Subject
 from src.projects.projects_db.models.teacher import Teacher
 
+type SessionSnapshot = dict[str, Any]
+"""One session with its rooms, teachers, classes and subjects, as the exporter shows it."""
 
-class ExportGraphSnapshotLoader:
-    """Load the session snapshots needed by exporter graph generation."""
+
+class ExportSnapshotDAO:
+    """Data access object for the session snapshots the exporter builds its steps from.
+
+    Not a ``BaseDAO`` subclass: it only reads, and returns plain snapshot dicts
+    assembled from several tables instead of model instances.
+    """
 
     def __init__(self, session: DBSession) -> None:
-        """Store the SQLAlchemy session used by snapshot queries."""
         self.session = session
 
-    def load_sessions_by_id(self, session_ids: list[SessionId]) -> dict[SessionId, SessionSnapshot]:
-        """Load exporter session snapshots for the given sessions using set queries."""
-        ids = list({to_uuid(session_id) for session_id in session_ids})
-        if not ids:
+    def get_session_snapshots(self, session_ids: Collection[UUID]) -> dict[UUID, SessionSnapshot]:
+        """Return a snapshot of each given session, keyed by session id."""
+        if not session_ids:
             return {}
 
         rows = self.session.execute(
@@ -35,10 +42,10 @@ class ExportGraphSnapshotLoader:
                 SessionModel.weekday,
                 SessionModel.week,
                 SessionModel.original_block_id,
-            ).where(SessionModel.id.in_(ids)),
+            ).where(SessionModel.id.in_(session_ids)),
         ).all()
 
-        snapshots = {
+        snapshots: dict[UUID, SessionSnapshot] = {
             row.id: {
                 "id": row.id,
                 "start_time": row.start_time,
@@ -60,15 +67,15 @@ class ExportGraphSnapshotLoader:
             return {}
 
         snapshot_ids = tuple(snapshots)
-        self.attach_room_snapshots(snapshots, snapshot_ids)
-        self.attach_teacher_snapshots(snapshots, snapshot_ids)
-        self.attach_class_subject_snapshots(snapshots, snapshot_ids)
+        self._attach_rooms(snapshots, snapshot_ids)
+        self._attach_teachers(snapshots, snapshot_ids)
+        self._attach_class_subjects(snapshots, snapshot_ids)
         return snapshots
 
-    def attach_room_snapshots(
+    def _attach_rooms(
         self,
-        snapshots: dict[SessionId, SessionSnapshot],
-        session_ids: tuple[SessionId, ...],
+        snapshots: dict[UUID, SessionSnapshot],
+        session_ids: tuple[UUID, ...],
     ) -> None:
         """Attach normalized room ids and room names to loaded session snapshots."""
         rows = self.session.execute(
@@ -85,11 +92,11 @@ class ExportGraphSnapshotLoader:
             .order_by(session_rooms.c.session_id, Room.name, Room.id),
         ).all()
 
-        room_ids_by_session: dict[SessionId, list[str]] = defaultdict(list)
-        rooms_by_session: dict[SessionId, list[str]] = defaultdict(list)
-        room_details_by_session: dict[SessionId, list[SessionSnapshot]] = defaultdict(list)
+        room_ids_by_session: dict[UUID, list[str]] = defaultdict(list)
+        rooms_by_session: dict[UUID, list[str]] = defaultdict(list)
+        room_details_by_session: dict[UUID, list[dict[str, Any]]] = defaultdict(list)
         for row in rows:
-            room_id = normalize_id(row.id)
+            room_id = row.id.hex
             room_ids_by_session[row.session_id].append(room_id)
             rooms_by_session[row.session_id].append(row.name)
             room_details_by_session[row.session_id].append(
@@ -107,10 +114,10 @@ class ExportGraphSnapshotLoader:
             snapshot["rooms"] = rooms_by_session[session_id]
             snapshot["room_details"] = tuple(room_details_by_session[session_id])
 
-    def attach_teacher_snapshots(
+    def _attach_teachers(
         self,
-        snapshots: dict[SessionId, SessionSnapshot],
-        session_ids: tuple[SessionId, ...],
+        snapshots: dict[UUID, SessionSnapshot],
+        session_ids: tuple[UUID, ...],
     ) -> None:
         """Attach normalized teacher ids and public teacher details to snapshots."""
         rows = self.session.execute(
@@ -126,10 +133,10 @@ class ExportGraphSnapshotLoader:
             .order_by(session_teachers.c.session_id, Teacher.number, Teacher.id),
         ).all()
 
-        teacher_ids_by_session: dict[SessionId, list[str]] = defaultdict(list)
-        teachers_by_session: dict[SessionId, list[SessionSnapshot]] = defaultdict(list)
+        teacher_ids_by_session: dict[UUID, list[str]] = defaultdict(list)
+        teachers_by_session: dict[UUID, list[dict[str, Any]]] = defaultdict(list)
         for row in rows:
-            teacher_ids_by_session[row.session_id].append(normalize_id(row.id))
+            teacher_ids_by_session[row.session_id].append(row.id.hex)
             teachers_by_session[row.session_id].append(
                 {"number": row.number, "name": row.name, "acronym": row.acronym},
             )
@@ -138,10 +145,10 @@ class ExportGraphSnapshotLoader:
             snapshot["teacher_ids"] = tuple(teacher_ids_by_session[session_id])
             snapshot["teachers"] = tuple(teachers_by_session[session_id])
 
-    def attach_class_subject_snapshots(
+    def _attach_class_subjects(
         self,
-        snapshots: dict[SessionId, SessionSnapshot],
-        session_ids: tuple[SessionId, ...],
+        snapshots: dict[UUID, SessionSnapshot],
+        session_ids: tuple[UUID, ...],
     ) -> None:
         """Attach class ids, class codes, and subject details to session snapshots."""
         rows = self.session.execute(
@@ -164,15 +171,14 @@ class ExportGraphSnapshotLoader:
             ),
         ).all()
 
-        class_ids_by_session: dict[SessionId, set[str]] = defaultdict(set)
-        classes_by_session: dict[SessionId, list[str]] = defaultdict(list)
-        subjects_by_session: dict[SessionId, list[SessionSnapshot]] = defaultdict(list)
-        seen_classes: dict[SessionId, set[str]] = defaultdict(set)
-        seen_subjects: dict[SessionId, set[tuple[str, str | None, str]]] = defaultdict(set)
+        class_ids_by_session: dict[UUID, set[str]] = defaultdict(set)
+        classes_by_session: dict[UUID, list[str]] = defaultdict(list)
+        subjects_by_session: dict[UUID, list[dict[str, Any]]] = defaultdict(list)
+        seen_classes: dict[UUID, set[str]] = defaultdict(set)
+        seen_subjects: dict[UUID, set[tuple[str, str | None, str]]] = defaultdict(set)
 
         for row in rows:
-            normalized_class_id = normalize_id(row.class_id)
-            class_ids_by_session[row.session_id].add(normalized_class_id)
+            class_ids_by_session[row.session_id].add(row.class_id.hex)
 
             if row.class_code not in seen_classes[row.session_id]:
                 classes_by_session[row.session_id].append(row.class_code)
@@ -194,22 +200,21 @@ class ExportGraphSnapshotLoader:
             snapshot["classes"] = classes_by_session[session_id]
             snapshot["subjects"] = tuple(subjects_by_session[session_id])
 
-    def load_original_block_weeks(
+    def get_original_block_weeks(
         self,
-        original_block_ids: set[GraphPrimitive],
-    ) -> dict[str, list[GraphPrimitive]]:
-        """Load all weeks belonging to the recurring blocks touched by changes."""
-        ids = list({to_uuid(block_id) for block_id in original_block_ids})
-        if not ids:
+        original_block_ids: Collection[UUID],
+    ) -> dict[str, list[date]]:
+        """Return every week each given recurring block runs in, keyed by the block id's hex."""
+        if not original_block_ids:
             return {}
 
         rows = self.session.execute(
             select(SessionModel.original_block_id, SessionModel.week)
-            .where(SessionModel.original_block_id.in_(ids))
+            .where(SessionModel.original_block_id.in_(original_block_ids))
             .order_by(SessionModel.original_block_id, SessionModel.week),
         ).all()
 
-        weeks_by_block: dict[str, list[GraphPrimitive]] = defaultdict(list)
+        weeks_by_block: dict[str, list[date]] = defaultdict(list)
         for row in rows:
-            weeks_by_block[normalize_id(row.original_block_id)].append(row.week)
+            weeks_by_block[row.original_block_id.hex].append(row.week)
         return dict(weeks_by_block)

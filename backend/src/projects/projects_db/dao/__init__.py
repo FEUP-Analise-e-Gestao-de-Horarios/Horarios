@@ -3,6 +3,7 @@ from .class_red_block_dao import ClassRedBlockDAO
 from .database_diff_dao import DatabaseDiffDAO
 from .degree_dao import DegreeDAO
 from .export_checklist_dao import ExportChecklistDAO
+from .export_snapshot_dao import ExportSnapshotDAO
 from .room_dao import RoomDAO
 from .room_red_block_dao import RoomRedBlockDAO
 from .session_class_subject_dao import SessionClassSubjectDAO
@@ -19,6 +20,7 @@ __all__ = [
     "DatabaseDiffDAO",
     "DegreeDAO",
     "ExportChecklistDAO",
+    "ExportSnapshotDAO",
     "RoomDAO",
     "RoomRedBlockDAO",
     "SessionClassSubjectDAO",
