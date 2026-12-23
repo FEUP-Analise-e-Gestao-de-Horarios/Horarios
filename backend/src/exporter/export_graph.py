@@ -4,9 +4,8 @@ from typing import cast
 from uuid import UUID
 
 import networkx as nx
-from sqlalchemy.orm import Session as DBSession
 
-from src.exporter.export_graph_loaders import ExportGraphSnapshotLoader, ResourceOccupancyLoader
+from src.exporter.export_graph_loaders import ExportGraphSnapshotLoader
 from src.exporter.export_graph_types import (
     RESOURCE_SPECS,
     ChangeBucket,
@@ -17,8 +16,6 @@ from src.exporter.export_graph_types import (
     GraphValue,
     Resource,
     ResourceMovement,
-    ResourceNode,
-    ResourceOccupancy,
     ResourceSpec,
     SessionChanges,
     SessionId,
@@ -60,7 +57,6 @@ class ExportGraph:
                 normalize_id(session_id): session_data
                 for session_id, session_data in self.sessions_by_id.items()
             }
-            self.scoped_occupancy = self.load_scoped_occupancy(session)
 
         with get_session(initial_db(project_id)) as session:
             initial_loader = ExportGraphSnapshotLoader(session)
@@ -231,46 +227,23 @@ class ExportGraph:
             new=current_resources,
         )
 
-    def iter_needed_occupancy_nodes(self) -> dict[str, set[ResourceNode]]:
-        """Return current timetable nodes consulted by the dependency algorithm."""
-        nodes_by_graph = {spec.graph_name: set() for spec in RESOURCE_SPECS}
+    def add_current_occupancy(self, graphs: dict[str, nx.DiGraph]) -> None:
+        """Record the resource slots each changed session occupies in the current timetable.
 
-        for session_id, changes in self.changes.items():
-            session_data = self.sessions_by_change_key.get(
-                normalize_id(session_id),
-            )
-            if session_data is None:
-                continue
-
-            time = self.build_time_movement(session_data, changes)
+        Only another changed session can block a change, so the snapshots already
+        loaded for the changed sessions are all the occupancy the graphs need.
+        """
+        for session_data in self.sessions_by_change_key.values():
+            placement = self.build_current_placement(session_data)
             for spec in RESOURCE_SPECS:
-                resources = self.build_resource_movement(
-                    session_data,
-                    changes,
-                    spec,
-                )
-                if not time.changed and not resources.changed:
-                    continue
+                graph = graphs[spec.graph_name]
+                for resource in cast(tuple[Resource, ...], session_data[spec.session_field]):
+                    for time_slot in placement.time_slots:
+                        node = placement.node(resource, time_slot)
+                        if not graph.has_node(node):
+                            graph.add_node(node, ids=[])
 
-                for old_resource, _new_resource in resources.pairs(time.changed):
-                    for old_time_slot in time.old.time_slots:
-                        nodes_by_graph[spec.graph_name].add(
-                            time.old.node(old_resource, old_time_slot),
-                        )
-
-        return nodes_by_graph
-
-    def load_scoped_occupancy(
-        self,
-        session: DBSession,
-    ) -> dict[str, ResourceOccupancy]:
-        """Load current timetable occupancy only for dependency-relevant nodes."""
-        nodes_by_graph = self.iter_needed_occupancy_nodes()
-        occupancy_loader = ResourceOccupancyLoader(session)
-        return {
-            spec.graph_name: occupancy_loader.load(spec, nodes_by_graph[spec.graph_name])
-            for spec in RESOURCE_SPECS
-        }
+                        graph.nodes[node]["ids"].append(session_data["id"])
 
     def connect_nodes_according_to_changes(self, graphs: dict[str, nx.DiGraph]):
         """Create movement edges for changed session times or resources.
@@ -724,11 +697,7 @@ class ExportGraph:
         """
         graphs = {spec.graph_name: nx.DiGraph() for spec in RESOURCE_SPECS}
 
-        for graph_name, occupancy in self.scoped_occupancy.items():
-            graph = graphs[graph_name]
-            for node, session_ids in occupancy.items():
-                graph.add_node(node, ids=list(session_ids))
-
+        self.add_current_occupancy(graphs)
         self.connect_nodes_according_to_changes(graphs)
         self.dependency_graph = self.build_change_dependency_graph(graphs)
         return graphs

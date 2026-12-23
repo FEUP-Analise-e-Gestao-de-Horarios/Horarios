@@ -134,11 +134,11 @@ To do that, `ExportGraph`:
 - loads the initial snapshots for the same sessions from `initial_database.db`;
 - loads all weeks that belong to the original recurring block of each changed session;
 - builds movement information for time and resources;
-- loads only the current resource occupancy nodes that are relevant to the changed sessions;
+- records which resource slots the changed sessions occupy in the current timetable;
 - builds dependency graphs over rooms, teachers, and classes;
 - condenses those graphs into ordered change groups.
 
-#### Session snapshots and scoped loading
+#### Session snapshots and occupancy
 
 Snapshot loading is handled by `ExportGraphSnapshotLoader` in `backend/src/exporter/export_graph_loaders.py`.
 
@@ -153,7 +153,7 @@ For each changed session, the loader builds a public snapshot that includes:
 
 Internally, it also keeps normalized room, teacher, and class ids so graph construction can reason about resource occupancy without exposing those helper fields in the final API response.
 
-`ResourceOccupancyLoader` then loads only the resource/time nodes that the dependency algorithm actually needs. This is an optimization: the exporter does not build occupancy for the whole timetable, only for the specific old slots touched by changed sessions.
+Occupancy needs no query of its own. Only another changed session can block a change, so the current snapshots of the changed sessions already say who ends up in each resource/time slot.
 
 #### Movement edges
 
@@ -400,9 +400,9 @@ Several implementation choices define how the exporter behaves:
 
 The exporter compares two full timetable states, not a mutation log. That keeps the feature robust even if edits happened through multiple UI paths, but it also means the export always describes the net effect, not the exact chronological history of user actions.
 
-### Scoped dependency loading
+### Occupancy from changed sessions only
 
-The graph algorithm only loads resource occupancy for relevant nodes, which keeps graph construction focused on changed sessions instead of the entire timetable.
+The graph algorithm takes resource occupancy from the changed sessions it has already loaded, which keeps graph construction proportional to the number of changes instead of the size of the timetable.
 
 ### Grouped recurring changes
 
@@ -412,7 +412,7 @@ Recurring sessions are grouped by original block and shared modifications, with 
 
 Beyond the main request/response and UI files, a few supporting files are relevant to understanding or testing the exporter:
 
-- `backend/src/exporter/export_graph_loaders.py`: loads snapshots and scoped occupancy for graph construction;
+- `backend/src/exporter/export_graph_loaders.py`: loads session snapshots for graph construction;
 - `backend/src/exporter/export_graph_types.py`: shared typed structures for placements, resource movements, and graph nodes;
 - `frontend/src/types/exporter.ts`: frontend type definitions for the export payload;
 - `frontend/src/utils/exporter/conflicts.ts`: conflict lookups and anchor generation;

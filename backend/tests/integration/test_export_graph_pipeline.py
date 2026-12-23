@@ -3,10 +3,10 @@
 These seed the ``initial`` and ``general`` SQLite files, run the exact diff the
 endpoint runs (``SessionDAO.get_changes_only`` across an ``ATTACH``-ed initial
 database), feed the result to ``ExportGraph`` and assert on the modification
-steps. This exercises the loaders (``ExportGraphSnapshotLoader`` /
-``ResourceOccupancyLoader``), the dependency graph, move/exchange
-classification and recurring-block grouping end to end — everything except the
-HTTP layer, which ``test_export_endpoint.py`` covers.
+steps. This exercises the loader (``ExportGraphSnapshotLoader``), the
+dependency graph, move/exchange classification and recurring-block grouping
+end to end — everything except the HTTP layer, which ``test_export_endpoint.py``
+covers.
 """
 
 from src.exporter.export_graph import ExportGraph

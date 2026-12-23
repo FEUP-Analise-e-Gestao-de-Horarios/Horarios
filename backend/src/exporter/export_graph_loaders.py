@@ -1,27 +1,12 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session as DBSession
-from sqlalchemy.sql.roles import ColumnArgumentRole, FromClauseRole
 
-from src.exporter.export_graph_types import (
-    GraphPrimitive,
-    ResourceNode,
-    ResourceOccupancy,
-    ResourceSpec,
-    SessionId,
-    SessionSnapshot,
-    TimePlacement,
-)
-from src.exporter.export_graph_utils import (
-    get_time_slots,
-    normalize_id,
-    parse_week_date,
-    to_uuid,
-)
+from src.exporter.export_graph_types import GraphPrimitive, SessionId, SessionSnapshot
+from src.exporter.export_graph_utils import normalize_id, to_uuid
 from src.projects.projects_db.models._secondary_tables import session_rooms, session_teachers
 from src.projects.projects_db.models.class_ import Class
 from src.projects.projects_db.models.room import Room
@@ -29,34 +14,6 @@ from src.projects.projects_db.models.session import Session as SessionModel
 from src.projects.projects_db.models.session_class_subject import SessionClassSubject
 from src.projects.projects_db.models.subject import Subject
 from src.projects.projects_db.models.teacher import Teacher
-
-
-@dataclass(frozen=True)
-class ResourceAssociation:
-    """SQLAlchemy association metadata for one dependency resource kind."""
-
-    selectable: FromClauseRole
-    resource_column: ColumnArgumentRole
-    session_column: ColumnArgumentRole
-
-
-RESOURCE_ASSOCIATIONS = {
-    "rooms": ResourceAssociation(
-        selectable=session_rooms,
-        resource_column=session_rooms.c.room_id,
-        session_column=session_rooms.c.session_id,
-    ),
-    "teachers": ResourceAssociation(
-        selectable=session_teachers,
-        resource_column=session_teachers.c.teacher_id,
-        session_column=session_teachers.c.session_id,
-    ),
-    "classes": ResourceAssociation(
-        selectable=SessionClassSubject,
-        resource_column=SessionClassSubject.class_id,
-        session_column=SessionClassSubject.session_id,
-    ),
-}
 
 
 class ExportGraphSnapshotLoader:
@@ -258,67 +215,3 @@ class ExportGraphSnapshotLoader:
         for row in rows:
             weeks_by_block[normalize_id(row.original_block_id)].append(row.week)
         return dict(weeks_by_block)
-
-
-class ResourceOccupancyLoader:
-    """Load scoped current timetable occupancy for exporter dependency graphs."""
-
-    def __init__(self, session: DBSession) -> None:
-        """Store the SQLAlchemy session used by occupancy queries."""
-        self.session = session
-
-    def load(self, spec: ResourceSpec, needed_nodes: set[ResourceNode]) -> ResourceOccupancy:
-        """Load current session ids occupying the requested resource/time nodes."""
-        if not needed_nodes:
-            return {}
-
-        association = self.association_for_spec(spec)
-        resources = {to_uuid(node[0]) for node in needed_nodes}
-        weeks = {parse_week_date(node[3]) or node[3] for node in needed_nodes}
-        weekdays = {node[2] for node in needed_nodes}
-
-        stmt = (
-            select(
-                association.resource_column.label("resource_id"),
-                SessionModel.id.label("session_id"),
-                SessionModel.week,
-                SessionModel.weekday,
-                SessionModel.start_time,
-                SessionModel.duration,
-            )
-            .select_from(association.selectable)
-            .join(SessionModel, SessionModel.id == association.session_column)
-            .where(
-                association.resource_column.in_(resources),
-                SessionModel.week.in_(weeks),
-                SessionModel.weekday.in_(weekdays),
-            )
-            .order_by(
-                association.resource_column,
-                SessionModel.week,
-                SessionModel.weekday,
-                SessionModel.start_time,
-            )
-        )
-
-        occupancy: ResourceOccupancy = {node: [] for node in needed_nodes}
-        for row in self.session.execute(stmt).all():
-            placement = TimePlacement(
-                time_slots=get_time_slots(row.start_time, row.duration),
-                weekday=row.weekday,
-                week=row.week,
-            )
-            for time_slot in placement.time_slots:
-                node = placement.node(normalize_id(row.resource_id), time_slot)
-                if node in occupancy:
-                    occupancy[node].append(row.session_id)
-
-        return occupancy
-
-    @staticmethod
-    def association_for_spec(spec: ResourceSpec) -> ResourceAssociation:
-        """Return SQLAlchemy association metadata for a resource graph kind."""
-        try:
-            return RESOURCE_ASSOCIATIONS[spec.graph_name]
-        except KeyError as exc:
-            raise ValueError(f"Unknown resource graph: {spec.graph_name}") from exc
