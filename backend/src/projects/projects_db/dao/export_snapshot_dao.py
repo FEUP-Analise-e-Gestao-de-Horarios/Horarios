@@ -1,7 +1,7 @@
 from collections import defaultdict
 from collections.abc import Collection
 from datetime import date
-from typing import Any
+from typing import TypedDict
 from uuid import UUID
 
 from sqlalchemy import select
@@ -14,9 +14,55 @@ from src.projects.projects_db.models.session import Session as SessionModel
 from src.projects.projects_db.models.session_class_subject import SessionClassSubject
 from src.projects.projects_db.models.subject import Subject
 from src.projects.projects_db.models.teacher import Teacher
+from src.projects.projects_db.schemas.weekday import WeekDay
 
-type SessionSnapshot = dict[str, Any]
-"""One session with its rooms, teachers, classes and subjects, as the exporter shows it."""
+
+class RoomSnapshot(TypedDict):
+    """One room of a session snapshot."""
+
+    room_id: str
+    room_name: str
+    room_type: str | None
+    room_size: str | None
+    room_seats: str | None
+
+
+class TeacherSnapshot(TypedDict):
+    """One teacher of a session snapshot."""
+
+    number: int
+    name: str
+    acronym: str
+
+
+class SubjectSnapshot(TypedDict):
+    """One subject of a session snapshot."""
+
+    name: str
+    acronym: str
+    code: str
+
+
+class SessionSnapshot(TypedDict):
+    """One session with its rooms, teachers, classes and subjects, as the exporter shows it.
+
+    The ``*_ids`` fields hold each id as its 32-character hex string.
+    """
+
+    id: UUID
+    start_time: int
+    duration: int
+    weekday: WeekDay
+    week: date
+    original_block_id: UUID
+    room_ids: tuple[str, ...]
+    rooms: list[str]
+    room_details: tuple[RoomSnapshot, ...]
+    teacher_ids: tuple[str, ...]
+    teachers: tuple[TeacherSnapshot, ...]
+    class_ids: tuple[str, ...]
+    classes: list[str]
+    subjects: tuple[SubjectSnapshot, ...]
 
 
 class ExportSnapshotDAO:
@@ -55,6 +101,7 @@ class ExportSnapshotDAO:
                 "original_block_id": row.original_block_id,
                 "room_ids": (),
                 "rooms": [],
+                "room_details": (),
                 "teacher_ids": (),
                 "teachers": (),
                 "subjects": (),
@@ -94,7 +141,7 @@ class ExportSnapshotDAO:
 
         room_ids_by_session: dict[UUID, list[str]] = defaultdict(list)
         rooms_by_session: dict[UUID, list[str]] = defaultdict(list)
-        room_details_by_session: dict[UUID, list[dict[str, Any]]] = defaultdict(list)
+        room_details_by_session: dict[UUID, list[RoomSnapshot]] = defaultdict(list)
         for row in rows:
             room_id = row.id.hex
             room_ids_by_session[row.session_id].append(room_id)
@@ -134,7 +181,7 @@ class ExportSnapshotDAO:
         ).all()
 
         teacher_ids_by_session: dict[UUID, list[str]] = defaultdict(list)
-        teachers_by_session: dict[UUID, list[dict[str, Any]]] = defaultdict(list)
+        teachers_by_session: dict[UUID, list[TeacherSnapshot]] = defaultdict(list)
         for row in rows:
             teacher_ids_by_session[row.session_id].append(row.id.hex)
             teachers_by_session[row.session_id].append(
@@ -173,9 +220,9 @@ class ExportSnapshotDAO:
 
         class_ids_by_session: dict[UUID, set[str]] = defaultdict(set)
         classes_by_session: dict[UUID, list[str]] = defaultdict(list)
-        subjects_by_session: dict[UUID, list[dict[str, Any]]] = defaultdict(list)
+        subjects_by_session: dict[UUID, list[SubjectSnapshot]] = defaultdict(list)
         seen_classes: dict[UUID, set[str]] = defaultdict(set)
-        seen_subjects: dict[UUID, set[tuple[str, str | None, str]]] = defaultdict(set)
+        seen_subjects: dict[UUID, set[tuple[str, str, str]]] = defaultdict(set)
 
         for row in rows:
             class_ids_by_session[row.session_id].add(row.class_id.hex)

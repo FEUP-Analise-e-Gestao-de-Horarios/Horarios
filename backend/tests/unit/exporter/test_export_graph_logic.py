@@ -619,7 +619,7 @@ def _snapshot(session_id: str, **overrides: object) -> dict:
 def test_get_public_session_data_strips_graph_only_id_fields() -> None:
     graph = make_graph(initial_sessions={"s1": _snapshot("s1")})
 
-    public = graph.get_public_session_data("s1")
+    public = graph.get_public_session_data("s1").model_dump(mode="json")
 
     assert "room_ids" not in public
     assert "teacher_ids" not in public

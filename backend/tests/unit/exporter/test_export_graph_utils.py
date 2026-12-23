@@ -6,18 +6,15 @@ the whole exporter graph is built on:
 * ``convert_to_minutes`` / ``get_time_slots`` — the ``HHMM``/``HH:MM`` → 30-min
   slot expansion every placement node depends on.
 * ``parse_week_date`` — parses a week both before and after JSON serialization.
-* ``jsonable`` — the stable, comparable projection used for grouping changes.
 """
 
 import datetime
-import uuid
 
 from pytest import mark
 
 from src.exporter.export_graph_utils import (
     convert_to_minutes,
     get_time_slots,
-    jsonable,
     parse_week_date,
 )
 
@@ -110,47 +107,3 @@ def test_parse_week_date_returns_none_for_bad_strings(value: str) -> None:
 @mark.parametrize("value", [123, None, 12.5, True])
 def test_parse_week_date_returns_none_for_non_date_non_str(value: object) -> None:
     assert parse_week_date(value) is None  # type: ignore[arg-type]
-
-
-# ---------------------------------------------------------------------------
-# -- jsonable
-# ---------------------------------------------------------------------------
-
-
-def test_jsonable_sorts_dict_keys_recursively_and_stringifies_them() -> None:
-    result = jsonable({"b": 1, "a": {"z": 2, "y": 3}})
-    assert list(result.keys()) == ["a", "b"]
-    assert list(result["a"].keys()) == ["y", "z"]
-
-
-def test_jsonable_converts_tuples_to_lists() -> None:
-    assert jsonable((1, 2, 3)) == [1, 2, 3]
-    assert jsonable([1, (2, 3)]) == [1, [2, 3]]
-
-
-def test_jsonable_keeps_json_scalars_untouched() -> None:
-    assert jsonable("x") == "x"
-    assert jsonable(7) == 7
-    assert jsonable(1.5) == 1.5
-    assert jsonable(None) is None
-    # bool is a JSON scalar and must not be coerced to a string.
-    assert jsonable(True) is True
-
-
-def test_jsonable_stringifies_non_json_scalars() -> None:
-    value = uuid.uuid7()
-    assert jsonable(value) == str(value)
-    assert jsonable(datetime.date(2026, 1, 5)) == "2026-01-05"
-
-
-def test_jsonable_non_string_keys_are_stringified_and_sorted_as_strings() -> None:
-    result = jsonable({2: "two", 10: "ten", 1: "one"})
-    # Keys are compared as strings: "1" < "10" < "2".
-    assert list(result.keys()) == ["1", "10", "2"]
-
-
-def test_jsonable_is_stable_for_equal_but_differently_ordered_dicts() -> None:
-    left = jsonable({"start_time": {"new": 1000, "old": 830}, "weekday": "monday"})
-    right = jsonable({"weekday": "monday", "start_time": {"old": 830, "new": 1000}})
-    assert left == right
-    assert str(left) == str(right)

@@ -1,7 +1,5 @@
 from datetime import date
 
-from src.exporter.export_graph_types import GraphPrimitive, GraphValue
-
 
 def convert_to_minutes(time: int | str) -> int:
     """Convert an ``HHMM`` or ``HH:MM`` time value into minutes after midnight."""
@@ -19,7 +17,7 @@ def get_time_slots(start_time: int | str, duration: int) -> tuple[int, ...]:
     return tuple(start_time + i * 30 for i in range(int(duration)))
 
 
-def parse_week_date(value: GraphPrimitive) -> date | None:
+def parse_week_date(value: object) -> date | None:
     """Parse a week value produced either before or after JSON serialization."""
     if isinstance(value, date):
         return value
@@ -29,15 +27,3 @@ def parse_week_date(value: GraphPrimitive) -> date | None:
         except ValueError:
             return None
     return None
-
-
-def jsonable(value: GraphValue) -> GraphValue:
-    """Convert nested values to stable JSON-like values for comparisons."""
-    if isinstance(value, dict):
-        return {
-            str(key): jsonable(item)
-            for key, item in sorted(value.items(), key=lambda pair: str(pair[0]))
-        }
-    if isinstance(value, (list, tuple)):
-        return [jsonable(item) for item in value]
-    return str(value) if not isinstance(value, (str, int, float, bool, type(None))) else value

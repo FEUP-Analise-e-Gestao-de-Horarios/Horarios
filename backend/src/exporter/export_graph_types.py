@@ -1,21 +1,19 @@
 from dataclasses import dataclass
 from datetime import date
-from uuid import UUID
+from typing import Literal
+
+import networkx as nx
 
 from src.projects.projects_db.schemas.weekday import WeekDay
 
 type Resource = str | int
 type ResourceNode = tuple[Resource, int, str, str]
 type SessionId = str
-type GraphPrimitive = str | int | float | bool | date | UUID | None
-type GraphValue = GraphPrimitive | tuple[GraphValue, ...] | list[GraphValue] | dict[str, GraphValue]
-type SessionSnapshot = dict[str, GraphValue]
-type ChangeBucket = dict[str, GraphValue]
-type SessionChanges = dict[str, GraphValue]
 type DependencyMap = dict[SessionId, list[SessionId]]
 type DependencyConflictMap = dict[SessionId, dict[SessionId, list[str]]]
 type ResourceOccupancy = dict[ResourceNode, list[SessionId]]
-type ExportGraphStep = dict[str, GraphValue]
+type DependencyGraph = nx.DiGraph[SessionId]
+type CondensedGraph = nx.DiGraph[int]
 
 
 @dataclass(frozen=True)
@@ -101,7 +99,7 @@ class ResourceSpec:
     """Configuration for one resource kind."""
 
     kind: str
-    session_field: str
+    session_field: Literal["room_ids", "teacher_ids", "class_ids"]
     relation_field: str
     id_key: str
 

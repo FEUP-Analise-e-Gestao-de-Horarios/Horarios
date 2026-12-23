@@ -1,8 +1,10 @@
 import heapq
 import itertools
+import json
 from collections import defaultdict
-from datetime import timedelta
-from typing import cast
+from collections.abc import Sequence
+from datetime import date, timedelta
+from typing import Any, Literal, TypeGuard, TypeIs, cast
 from uuid import UUID
 
 import networkx as nx
@@ -10,32 +12,35 @@ from sqlalchemy.orm import Session as DBSession
 
 from src.exporter.export_graph_types import (
     RESOURCE_SPECS,
-    ChangeBucket,
+    CondensedGraph,
     DependencyConflictMap,
+    DependencyGraph,
     DependencyMap,
-    ExportGraphStep,
-    GraphPrimitive,
-    GraphValue,
     Resource,
     ResourceMovement,
     ResourceNode,
     ResourceOccupancy,
     ResourceSpec,
-    SessionChanges,
     SessionId,
-    SessionSnapshot,
     TimeMovement,
     TimePlacement,
 )
-from src.exporter.export_graph_utils import (
-    get_time_slots,
-    jsonable,
-    parse_week_date,
-)
+from src.exporter.export_graph_utils import get_time_slots, parse_week_date
 from src.exporter.schemas import ExportModificationStep, ExportSessionSnapshot
-from src.projects.projects_db.dao.database_diff_dao import ChangedRecords
-from src.projects.projects_db.dao.export_snapshot_dao import ExportSnapshotDAO
+from src.projects.projects_db.dao.database_diff_dao import (
+    AddedRemovedRecords,
+    ChangedRecords,
+    ColumnChange,
+    RecordChanges,
+)
+from src.projects.projects_db.dao.export_snapshot_dao import ExportSnapshotDAO, SessionSnapshot
 from src.projects.projects_db.schemas.weekday import WeekDay
+
+type FieldChange = ColumnChange | AddedRemovedRecords | None
+"""How one field of a session changed, or ``None`` if it did not."""
+
+TIME_FIELDS = ("start_time", "weekday", "week", "duration")
+GRAPH_ONLY_FIELDS = ("room_ids", "teacher_ids", "class_ids")
 
 
 class ExportGraph:
@@ -54,8 +59,8 @@ class ExportGraph:
             current_session: Session on the project's current (general) database.
             initial_session: Session on the project's initial database.
         """
-        self.changes = cast(dict[SessionId, SessionChanges], changes)
-        self.dependency_graph: nx.DiGraph | None = None
+        self.changes = cast(dict[SessionId, RecordChanges], changes)
+        self.dependency_graph: DependencyGraph | None = None
 
         session_ids = [UUID(hex=session_id) for session_id in self.changes]
         current_dao = ExportSnapshotDAO(current_session)
@@ -74,112 +79,84 @@ class ExportGraph:
         )
 
     @staticmethod
-    def is_column_change(change: GraphValue | None) -> bool:
+    def is_column_change(change: FieldChange) -> TypeIs[ColumnChange]:
         """Check whether a diff entry contains an ``old`` and ``new`` value."""
         return isinstance(change, dict) and "old" in change and "new" in change
 
     @staticmethod
-    def is_relation_change(change: GraphValue | None) -> bool:
+    def is_relation_change(change: FieldChange) -> TypeGuard[AddedRemovedRecords]:
         """Check whether a diff entry contains added or removed relation rows."""
         return isinstance(change, dict) and (
             bool(change.get("added")) or bool(change.get("removed"))
         )
 
-    @staticmethod
+    @classmethod
     def get_relation_ids(
-        change: GraphValue | None,
-        change_type: str,
+        cls,
+        change: FieldChange,
+        change_type: Literal["added", "removed"],
         id_key: str,
     ) -> set[str]:
         """Extract relation ids from an added/removed diff bucket."""
-        if not isinstance(change, dict):
+        if not cls.is_relation_change(change):
             return set()
 
-        rows = cast(list[SessionSnapshot], change.get(change_type, []))
-        return {cast(str, row[id_key]) for row in rows if id_key in row}
+        return {row[id_key] for row in change.get(change_type, []) if id_key in row}
 
     def get_old_resources(
         self,
         current_resources: tuple[Resource, ...],
-        change: GraphValue | None,
+        change: FieldChange,
         id_key: str,
     ) -> tuple[Resource, ...]:
         """Reconstruct old resources from current resources and relation diffs."""
         current = set(current_resources)
-        if not self.is_relation_change(change):
-            return tuple(sorted(current))
-
         added = self.get_relation_ids(change, "added", id_key)
         removed = self.get_relation_ids(change, "removed", id_key)
 
         return tuple(sorted((current - added) | removed))
 
+    @classmethod
+    def get_old_value(cls, changes: RecordChanges, field: str, current: Any) -> Any:
+        """Return a column's value before the change, or ``current`` if it did not change."""
+        change = changes.get(field)
+        return change["old"] if cls.is_column_change(change) else current
+
     def build_current_placement(self, session_data: SessionSnapshot) -> TimePlacement:
         """Build the current time placement for a session snapshot."""
         return TimePlacement(
-            time_slots=get_time_slots(
-                cast(int | str, session_data["start_time"]),
-                cast(int, session_data["duration"]),
-            ),
-            weekday=WeekDay(cast(str, session_data["weekday"])),
-            week=cast(str, session_data["week"]),
+            time_slots=get_time_slots(session_data["start_time"], session_data["duration"]),
+            weekday=WeekDay(session_data["weekday"]),
+            week=session_data["week"],
         )
 
     def build_time_movement(
         self,
         session_data: SessionSnapshot,
-        changes: SessionChanges,
+        changes: RecordChanges,
     ) -> TimeMovement:
         """Build old/new time placement for a changed session."""
-        start_time_change = changes.get("start_time")
-        weekday_change = changes.get("weekday")
-        week_change = changes.get("week")
-        duration_change = changes.get("duration")
-
-        start_time_bucket = cast(ChangeBucket, start_time_change)
-        duration_bucket = cast(ChangeBucket, duration_change)
-        weekday_bucket = cast(ChangeBucket, weekday_change)
-        week_bucket = cast(ChangeBucket, week_change)
-        old_start_time = (
-            start_time_bucket["old"]
-            if self.is_column_change(start_time_change)
-            else session_data["start_time"]
-        )
-        old_duration = (
-            duration_bucket["old"]
-            if self.is_column_change(duration_change)
-            else session_data["duration"]
-        )
-        old_weekday = (
-            weekday_bucket["old"]
-            if self.is_column_change(weekday_change)
-            else session_data["weekday"]
-        )
-        old_week = (
-            week_bucket["old"] if self.is_column_change(week_change) else session_data["week"]
-        )
-
         return TimeMovement(
             old=TimePlacement(
-                time_slots=get_time_slots(cast(int | str, old_start_time), cast(int, old_duration)),
-                weekday=WeekDay(cast(str, old_weekday)),
-                week=cast(str, old_week),
+                time_slots=get_time_slots(
+                    self.get_old_value(changes, "start_time", session_data["start_time"]),
+                    self.get_old_value(changes, "duration", session_data["duration"]),
+                ),
+                weekday=WeekDay(self.get_old_value(changes, "weekday", session_data["weekday"])),
+                week=self.get_old_value(changes, "week", session_data["week"]),
             ),
             new=self.build_current_placement(session_data),
-            changed=any(
-                self.is_column_change(changes.get(field))
-                for field in ("start_time", "weekday", "week", "duration")
-            ),
+            changed=any(self.is_column_change(changes.get(field)) for field in TIME_FIELDS),
         )
 
     def build_resource_movement(
         self,
         session_data: SessionSnapshot,
-        changes: SessionChanges,
+        changes: RecordChanges,
         spec: ResourceSpec,
     ) -> ResourceMovement:
         """Build old/new resource sets for one resource kind."""
-        current_resources = cast(tuple[Resource, ...], session_data[spec.session_field])
+        current_resources = session_data[spec.session_field]
 
         return ResourceMovement(
             old=self.get_old_resources(
@@ -207,7 +184,7 @@ class ExportGraph:
 
             placement = self.build_current_placement(session_data)
             for spec in RESOURCE_SPECS:
-                for resource in cast(tuple[Resource, ...], session_data[spec.session_field]):
+                for resource in session_data[spec.session_field]:
                     for time_slot in placement.time_slots:
                         node = placement.node(resource, time_slot)
                         occupancy[spec.kind][node].append(session_id)
@@ -231,15 +208,15 @@ class ExportGraph:
             for old_time_slot in time.old.time_slots
         }
 
-    def build_change_dependency_graph(self) -> nx.DiGraph:
+    def build_change_dependency_graph(self) -> DependencyGraph:
         """Build a graph where each node is a changed session.
 
         Edge direction is ``vacating_change -> occupying_change``: if session B
         ends up in a slot that changed session A vacates, B depends on A moving
         first. Cycles therefore represent exchanges.
         """
-        dependency_graph = nx.DiGraph()
-        dependency_graph.add_nodes_from(self.changes.keys())
+        dependency_graph: DependencyGraph = nx.DiGraph()
+        dependency_graph.add_nodes_from(self.changes)
 
         occupancy = self.get_current_occupancy()
         for session_id, changes in self.changes.items():
@@ -272,26 +249,17 @@ class ExportGraph:
         sessions mutually depend on each other. Independent groups are sorted
         topologically and then class-aware to reduce timetable context switches.
         """
-        if self.dependency_graph is None:
-            self.build_graph()
-
-        dependency_graph = self.dependency_graph
-        assert dependency_graph is not None
+        dependency_graph = self.get_dependency_graph()
         components = list(nx.strongly_connected_components(dependency_graph))
-        condensed_graph = nx.condensation(dependency_graph, components)
+        condensed_graph: CondensedGraph = nx.condensation(dependency_graph, components)
 
         return [
-            self.sort_group_by_classes(
-                cast(set[SessionId], condensed_graph.nodes[component]["members"]),
-            )
+            self.sort_group_by_classes(condensed_graph.nodes[component]["members"])
             for component in self.topological_sort_by_classes(condensed_graph)
         ]
 
     def get_graph_ordered_modifications(self) -> list[tuple[SessionId, str]]:
         """Return changed sessions in graph order with their export step type."""
-        if self.dependency_graph is None:
-            self.build_graph()
-
         ordered_modifications: list[tuple[SessionId, str]] = []
         for dependency_group in self.order_change_groups_using_graph():
             step_type = "exchange" if self.is_exact_time_exchange(dependency_group) else "move"
@@ -304,8 +272,8 @@ class ExportGraph:
         if len(dependency_group) < 2:
             return False
 
-        old_placements = []
-        new_placements = []
+        old_placements: list[tuple[tuple[int, ...], str, str]] = []
+        new_placements: list[tuple[tuple[int, ...], str, str]] = []
 
         for session_id in dependency_group:
             session_data = self.sessions_by_change_key.get(session_id)
@@ -327,38 +295,32 @@ class ExportGraph:
         """Return export-ready modification steps with dependencies and session data."""
         dependencies = self.get_dependencies()
         dependency_conflicts = self.get_dependency_conflicts()
-        grouped_steps: dict[tuple[UUID, str], ExportGraphStep] = {}
+        session_ids_by_group: dict[tuple[UUID, str], list[SessionId]] = defaultdict(list)
+        exchange_groups: set[tuple[UUID, str]] = set()
 
         for session_id, step_type in self.get_graph_ordered_modifications():
             key = self.get_session_group_key(session_id)
-            step = grouped_steps.setdefault(
-                key,
-                {
-                    "type": step_type,
-                    "session_ids": [],
-                },
-            )
+            session_ids_by_group[key].append(session_id)
             if step_type == "exchange":
-                step["type"] = "exchange"
-
-            cast(list[SessionId], step["session_ids"]).append(session_id)
+                exchange_groups.add(key)
 
         return [
             ExportModificationStep.model_validate(
                 self.build_modification_step(
-                    cast(list[SessionId], step["session_ids"]),
-                    cast(str, step["type"]),
+                    session_ids,
+                    "exchange" if key in exchange_groups else "move",
                     dependencies,
                     dependency_conflicts,
                 ),
             )
-            for step in grouped_steps.values()
+            for key, session_ids in session_ids_by_group.items()
         ]
 
     def get_session_group_key(self, session_id: SessionId) -> tuple[UUID, str]:
         """Return the recurring-block key used to group export changes."""
         block_id = self.initial_sessions[session_id]["original_block_id"]
-        changes_key = str(jsonable(self.groupable_changes(self.changes[session_id])))
+        changes = self.groupable_changes(self.changes[session_id])
+        changes_key = json.dumps(changes, sort_keys=True, default=str)
         return (block_id, changes_key)
 
     def build_modification_step(
@@ -367,7 +329,7 @@ class ExportGraph:
         step_type: str,
         dependencies: DependencyMap,
         dependency_conflicts: DependencyConflictMap,
-    ) -> ExportGraphStep:
+    ) -> dict[str, Any]:
         """Build one export step from already grouped changed sessions."""
         return {
             "type": step_type,
@@ -379,7 +341,7 @@ class ExportGraph:
         session_ids: list[SessionId],
         dependencies: DependencyMap,
         dependency_conflicts: DependencyConflictMap,
-    ) -> ExportGraphStep:
+    ) -> dict[str, Any]:
         """Return one frontend-ready recurring-block modification group."""
         sorted_session_ids = self.sort_session_ids_by_week(session_ids)
         representative_id = sorted_session_ids[0]
@@ -430,7 +392,7 @@ class ExportGraph:
             key=lambda session_id: (str(self.initial_sessions[session_id]["week"]), session_id),
         )
 
-    def build_group_modifications(self, session_ids: list[SessionId]) -> SessionChanges:
+    def build_group_modifications(self, session_ids: list[SessionId]) -> RecordChanges:
         """Return modifications shared by a displayed recurring-block group."""
         if len(session_ids) <= 1:
             return self.changes[session_ids[0]]
@@ -441,19 +403,15 @@ class ExportGraph:
         return self.groupable_changes(self.changes[session_ids[0]])
 
     @staticmethod
-    def groupable_changes(changes: SessionChanges) -> SessionChanges:
+    def groupable_changes(changes: RecordChanges) -> RecordChanges:
         """Return changes that can be compared/rendered across recurring weeks."""
         return {field: change for field, change in changes.items() if field != "week"}
 
     @staticmethod
-    def build_week_range(weeks: list[GraphValue]) -> ExportGraphStep:
+    def build_week_range(weeks: Sequence[date | str]) -> dict[str, str | bool | None]:
         """Return whether a sorted list of weeks can be displayed as a range."""
         unique_weeks = sorted(
-            {
-                parsed_week
-                for week in weeks
-                if (parsed_week := parse_week_date(cast(GraphPrimitive, week))) is not None
-            },
+            {parsed_week for week in weeks if (parsed_week := parse_week_date(week)) is not None},
         )
         if not unique_weeks:
             return {"start": None, "end": None, "contiguous": False}
@@ -469,27 +427,20 @@ class ExportGraph:
             "contiguous": contiguous,
         }
 
-    def get_public_session_data(self, session_id: SessionId) -> SessionSnapshot:
+    def get_public_session_data(self, session_id: SessionId) -> ExportSessionSnapshot:
         """Return session data without graph-only resource id fields."""
-        session_data = dict(self.initial_sessions[session_id])
-
-        for field in ("room_ids", "teacher_ids", "class_ids"):
-            session_data.pop(field, None)
-
-        return cast(
-            SessionSnapshot,
-            ExportSessionSnapshot.model_validate(session_data).model_dump(mode="json"),
+        return ExportSessionSnapshot.model_validate(
+            {
+                field: value
+                for field, value in self.initial_sessions[session_id].items()
+                if field not in GRAPH_ONLY_FIELDS
+            },
         )
 
     def get_session_classes(self, session_id: SessionId) -> tuple[str, ...]:
         """Return sorted class codes for a session id."""
-        session_data = self.sessions_by_change_key.get(session_id, {})
-        return tuple(
-            sorted(
-                str(class_code)
-                for class_code in cast(list[GraphPrimitive], session_data.get("classes", []))
-            ),
-        )
+        session_data = self.sessions_by_change_key.get(session_id)
+        return tuple(sorted(session_data["classes"])) if session_data else ()
 
     def get_group_classes(self, group: set[SessionId] | list[SessionId]) -> tuple[str, ...]:
         """Return sorted class codes touched by a group of session ids."""
@@ -507,7 +458,7 @@ class ExportGraph:
             key=lambda session_id: (self.get_session_classes(session_id), session_id),
         )
 
-    def topological_sort_by_classes(self, condensed_graph: nx.DiGraph) -> list[int]:
+    def topological_sort_by_classes(self, condensed_graph: CondensedGraph) -> list[int]:
         """Topologically sort dependency groups while keeping classes clustered.
 
         At each step this chooses from the currently dependency-safe groups.
@@ -516,12 +467,12 @@ class ExportGraph:
         """
         in_degrees = dict(condensed_graph.in_degree())
         ready: dict[tuple[str, ...], list[tuple[tuple[str, ...], int]]] = {}
-        ordered = []
+        ordered: list[int] = []
         previous_classes: set[str] = set()
 
         def add_ready(component: int) -> None:
             """Queue a dependency-safe group under its classes, ordered by session ids."""
-            members = condensed_graph.nodes[component]["members"]
+            members: set[SessionId] = condensed_graph.nodes[component]["members"]
             heapq.heappush(
                 ready.setdefault(self.get_group_classes(members), []),
                 (tuple(sorted(members)), component),
@@ -551,35 +502,27 @@ class ExportGraph:
 
         return ordered
 
-    def build_graph(self) -> nx.DiGraph:
-        """Build and cache the change dependency graph."""
-        self.dependency_graph = self.build_change_dependency_graph()
+    def get_dependency_graph(self) -> DependencyGraph:
+        """Return the change dependency graph, building it on first use."""
+        if self.dependency_graph is None:
+            self.dependency_graph = self.build_change_dependency_graph()
+
         return self.dependency_graph
 
     def get_dependencies(self) -> DependencyMap:
         """Return the direct prerequisite changes of every changed session."""
-        if self.dependency_graph is None:
-            self.build_graph()
-
-        assert self.dependency_graph is not None
+        dependency_graph = self.get_dependency_graph()
         return {
-            node: sorted(self.dependency_graph.predecessors(node))
-            for node in self.dependency_graph.nodes
+            node: sorted(dependency_graph.predecessors(node)) for node in dependency_graph.nodes
         }
 
     def get_dependency_conflicts(self) -> DependencyConflictMap:
         """Return the resource kinds behind each direct prerequisite of every change."""
-        if self.dependency_graph is None:
-            self.build_graph()
-
-        assert self.dependency_graph is not None
+        dependency_graph = self.get_dependency_graph()
         return {
             node: {
-                dependency: sorted(conflict_kinds)
-                for dependency, _node, conflict_kinds in self.dependency_graph.in_edges(
-                    node,
-                    data="conflict_kinds",
-                )
+                dependency: sorted(dependency_graph.edges[dependency, node]["conflict_kinds"])
+                for dependency in dependency_graph.predecessors(node)
             }
-            for node in self.dependency_graph.nodes
+            for node in dependency_graph.nodes
         }
