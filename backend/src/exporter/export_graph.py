@@ -237,11 +237,7 @@ class ExportGraph:
         return {
             time.old.node(old_resource, old_time_slot)
             for old_resource, _new_resource in resources.pairs(time.changed)
-            for old_time_slot, _new_time_slot in zip(
-                time.old.time_slots,
-                time.new.time_slots,
-                strict=False,
-            )
+            for old_time_slot in time.old.time_slots
         }
 
     def build_change_dependency_graph(self) -> nx.DiGraph:

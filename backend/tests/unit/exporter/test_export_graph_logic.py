@@ -263,6 +263,19 @@ def test_get_vacated_nodes_returns_dropped_resource_when_only_resources_changed(
     assert nodes == {("r1", 510, "monday", "w")}
 
 
+def test_get_vacated_nodes_includes_tail_of_a_session_that_got_shorter() -> None:
+    resources = ResourceMovement(old=("r1",), new=("r1",))
+    time = TimeMovement(
+        old=TimePlacement(time_slots=(510, 540, 570, 600), weekday="monday", week="w"),
+        new=TimePlacement(time_slots=(510, 540), weekday="monday", week="w"),
+        changed=True,
+    )
+
+    nodes = ExportGraph.get_vacated_nodes(resources, time)
+
+    assert nodes == {("r1", slot, "monday", "w") for slot in (510, 540, 570, 600)}
+
+
 def test_get_vacated_nodes_empty_when_nothing_changed() -> None:
     resources = ResourceMovement(old=("r1",), new=("r1",))
 

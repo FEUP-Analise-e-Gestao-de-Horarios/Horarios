@@ -203,16 +203,17 @@ def _seed_two_session_swap(
     b_general: int,
     a_weekdays: tuple[WeekDay, WeekDay] = (WeekDay.MONDAY, WeekDay.MONDAY),
     b_weekdays: tuple[WeekDay, WeekDay] = (WeekDay.MONDAY, WeekDay.MONDAY),
+    a_durations: tuple[int, int] = (2, 2),
 ) -> tuple[str, str]:
-    """Seed sessions A and B; each ``*_weekdays`` pair is (initial, general)."""
+    """Seed sessions A and B; each weekday or duration pair is (initial, general)."""
     session_a = uid(101)
     session_b = uid(102)
     block_a = uid(201)
     block_b = uid(202)
 
-    for db, a_start, b_start, a_weekday, b_weekday in (
-        (export_dbs.initial, a_initial, b_initial, a_weekdays[0], b_weekdays[0]),
-        (export_dbs.general, a_general, b_general, a_weekdays[1], b_weekdays[1]),
+    for db, a_start, b_start, a_weekday, b_weekday, a_duration in (
+        (export_dbs.initial, a_initial, b_initial, a_weekdays[0], b_weekdays[0], a_durations[0]),
+        (export_dbs.general, a_general, b_general, a_weekdays[1], b_weekdays[1], a_durations[1]),
     ):
         seed_reference_data(db)
         # Both sessions share room A so their moves interact in the graph.
@@ -221,6 +222,7 @@ def _seed_two_session_swap(
             session_id=session_a,
             start_time=a_start,
             weekday=a_weekday,
+            duration=a_duration,
             original_block_id=block_a,
             rooms=(ROOM_A,),
         )
@@ -328,6 +330,25 @@ def test_move_into_slot_vacated_on_another_day_depends_on_the_vacating_move(expo
         b_general=830,
         a_weekdays=(WeekDay.MONDAY, WeekDay.TUESDAY),
         b_weekdays=(WeekDay.WEDNESDAY, WeekDay.MONDAY),
+    )
+
+    _changes, graph = build_graph(export_dbs.project_id)
+    steps = {step["session_ids"][0]: step for step in graph.build_modification_steps()}
+
+    assert list(steps) == [session_a, session_b]
+    assert steps[session_b]["dependencies"] == [session_a]
+    assert steps[session_b]["dependency_conflicts"] == {session_a: ["room", "teacher"]}
+
+
+def test_move_into_tail_of_a_shortened_session_depends_on_it(export_dbs) -> None:
+    # A shrinks from 08:30-10:30 to 08:30-09:30 and B moves into the freed hour.
+    session_a, session_b = _seed_two_session_swap(
+        export_dbs,
+        a_initial=830,
+        a_general=830,
+        b_initial=1400,
+        b_general=930,
+        a_durations=(4, 2),
     )
 
     _changes, graph = build_graph(export_dbs.project_id)
