@@ -8,41 +8,54 @@ is the largest one the API returns.
 import gzip
 import json
 
+import pytest
 from django.test import Client
 
 from tests.integration._export_seed import seed_reference_data, seed_session, uid
+from tests.integration.conftest import ExportDBs
 
 
-def _seed_move(export_dbs) -> None:
-    """Seed one session moved from 08:30 to 10:00, so the export is not empty."""
+@pytest.fixture
+def export_url(export_dbs: ExportDBs) -> str:
+    """The export URL of a project with one session moved from 08:30 to 10:00."""
     for db, start_time in ((export_dbs.initial, 830), (export_dbs.general, 1000)):
         seed_reference_data(db)
         seed_session(db, session_id=uid(100), start_time=start_time, original_block_id=uid(200))
+    return f"/api/projects/{export_dbs.project_id}/export/"
 
 
-def test_response_is_gzipped_when_the_client_accepts_it(auth_client: Client, export_dbs) -> None:
-    _seed_move(export_dbs)
-    url = f"/api/projects/{export_dbs.project_id}/export/"
+def _moved_sessions(body: dict) -> list[list[str]]:
+    return [step["session_ids"] for step in body["data"]["modification_steps"]]
 
-    plain = auth_client.get(url)
-    compressed = auth_client.get(url, headers={"accept-encoding": "gzip"})
+
+@pytest.mark.parametrize("accept_encoding", ["gzip", "gzip, deflate, br"])
+def test_response_is_gzipped_for_a_client_that_accepts_gzip(
+    auth_client: Client,
+    export_url: str,
+    accept_encoding: str,
+) -> None:
+    plain = auth_client.get(export_url)
+    compressed = auth_client.get(export_url, headers={"accept-encoding": accept_encoding})
 
     assert compressed.status_code == 200
     assert compressed["Content-Encoding"] == "gzip"
     assert len(compressed.content) < len(plain.content)
     # Decompressing gives the same payload the plain request returns.
     body = json.loads(gzip.decompress(compressed.content))
+    assert _moved_sessions(body) == [[uid(100).hex]]
     assert body["data"] == plain.json()["data"]
 
 
-def test_response_is_plain_when_the_client_does_not_accept_gzip(
+@pytest.mark.parametrize("accept_encoding", [None, "identity", "br"])
+def test_response_is_plain_for_a_client_that_does_not_accept_gzip(
     auth_client: Client,
-    export_dbs,
+    export_url: str,
+    accept_encoding: str | None,
 ) -> None:
-    _seed_move(export_dbs)
+    headers = {} if accept_encoding is None else {"accept-encoding": accept_encoding}
 
-    response = auth_client.get(f"/api/projects/{export_dbs.project_id}/export/")
+    response = auth_client.get(export_url, headers=headers)
 
     assert response.status_code == 200
     assert not response.has_header("Content-Encoding")
-    assert len(response.json()["data"]["modification_steps"]) == 1
+    assert _moved_sessions(json.loads(response.content)) == [[uid(100).hex]]
