@@ -405,45 +405,15 @@ MOVED = TimeMovement(
         pytest.param(MOVED, (R1, R2), (R1,), {R1, R2}, id="moved-resource-dropped"),
         pytest.param(MOVED, (), (R1,), set(), id="moved-first-resource-gained"),
         pytest.param(MOVED, (), (), set(), id="moved-no-resources"),
-        pytest.param(
-            MOVED,
-            (R1, R2),
-            (),
-            {R1, R2},
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="a session left with no resource of a kind vacates nothing",
-            ),
-            id="moved-every-resource-dropped",
-        ),
+        pytest.param(MOVED, (R1, R2), (), {R1, R2}, id="moved-every-resource-dropped"),
         pytest.param(STAYED, (R1, R2), (R1, R2), set(), id="stayed-resources-kept"),
         pytest.param(STAYED, (R1,), (R2,), {R1}, id="stayed-resource-swapped"),
         pytest.param(STAYED, (R1, R2), (R1, R3), {R2}, id="stayed-one-of-two-swapped"),
         pytest.param(STAYED, (R1, R2), (R1,), {R2}, id="stayed-resource-dropped"),
         pytest.param(STAYED, (), (R1,), set(), id="stayed-first-resource-gained"),
         pytest.param(STAYED, (), (), set(), id="stayed-no-resources"),
-        pytest.param(
-            STAYED,
-            (R1,),
-            (R1, R2),
-            set(),
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="a session that only gained a resource vacates the ones it kept",
-            ),
-            id="stayed-resource-gained",
-        ),
-        pytest.param(
-            STAYED,
-            (R1, R2),
-            (),
-            {R1, R2},
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="a session left with no resource of a kind vacates nothing",
-            ),
-            id="stayed-every-resource-dropped",
-        ),
+        pytest.param(STAYED, (R1,), (R1, R2), set(), id="stayed-resource-gained"),
+        pytest.param(STAYED, (R1, R2), (), {R1, R2}, id="stayed-every-resource-dropped"),
     ],
 )
 def test_vacated_slots_are_the_old_slots_of_every_resource_the_session_leaves(

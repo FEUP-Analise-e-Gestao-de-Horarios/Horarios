@@ -223,13 +223,12 @@ class ExportGraph:
         every old resource. A session that only changed resources leaves the
         slots of the resources it no longer uses.
         """
-        if not time.changed and not resources.changed:
-            return set()
+        vacated = resources.old if time.changed else set(resources.old) - set(resources.new)
 
         return {
-            time.old.node(old_resource, old_time_slot)
-            for old_resource, _new_resource in resources.pairs(time.changed)
-            for old_time_slot in time.old.time_slots
+            time.old.node(resource, time_slot)
+            for resource in vacated
+            for time_slot in time.old.time_slots
         }
 
     def build_change_dependency_graph(self) -> DependencyGraph:

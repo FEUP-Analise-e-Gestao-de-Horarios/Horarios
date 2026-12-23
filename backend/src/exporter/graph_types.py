@@ -45,54 +45,6 @@ class ResourceMovement:
     old: tuple[Resource, ...]
     new: tuple[Resource, ...]
 
-    @property
-    def changed(self) -> bool:
-        """Whether the old and new resource sets differ."""
-        return set(self.old) != set(self.new)
-
-    def pairs(self, include_shared: bool) -> list[tuple[Resource, Resource]]:
-        """Pair old and new resources that should receive movement edges."""
-        old_unique = sorted(set(self.old), key=str)
-        new_unique = sorted(set(self.new), key=str)
-        old_set = set(old_unique)
-        new_set = set(new_unique)
-
-        if not old_unique or not new_unique:
-            return []
-
-        if old_set == new_set:
-            return [(resource, resource) for resource in old_unique]
-
-        shared = [resource for resource in old_unique if resource in new_set]
-        removed = [resource for resource in old_unique if resource not in new_set]
-        added = [resource for resource in new_unique if resource not in old_set]
-        pairs: list[tuple[Resource, Resource]] = []
-
-        if include_shared:
-            pairs.extend((resource, resource) for resource in shared)
-
-        if removed and added:
-            pairs.extend(
-                (old_resource, new_resource) for old_resource in removed for new_resource in added
-            )
-        elif added:
-            pairs.extend(
-                (old_resource, new_resource) for old_resource in shared for new_resource in added
-            )
-        elif removed:
-            pairs.extend(
-                (old_resource, new_resource) for old_resource in removed for new_resource in shared
-            )
-
-        if not pairs:
-            pairs.extend(
-                (old_resource, new_resource)
-                for old_resource in old_unique
-                for new_resource in new_unique
-            )
-
-        return pairs
-
 
 @dataclass(frozen=True)
 class ResourceSpec:
