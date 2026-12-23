@@ -45,6 +45,11 @@ def build_graph(project_id: int) -> tuple[dict, ExportGraph]:
     return changes, graph
 
 
+def build_steps(graph: ExportGraph) -> list[dict]:
+    """Build the modification steps and dump them as the JSON the API returns."""
+    return [step.model_dump(mode="json") for step in graph.build_modification_steps()]
+
+
 # ---------------------------------------------------------------------------
 # -- No changes
 # ---------------------------------------------------------------------------
@@ -60,7 +65,7 @@ def test_identical_databases_produce_no_changes_and_no_steps(export_dbs) -> None
     changes, graph = build_graph(export_dbs.project_id)
 
     assert changes == {}
-    assert graph.build_modification_steps() == []
+    assert build_steps(graph) == []
 
 
 # ---------------------------------------------------------------------------
@@ -82,7 +87,7 @@ def test_start_time_move_produces_single_move_step_with_snapshot(export_dbs) -> 
     )
 
     _changes, graph = build_graph(export_dbs.project_id)
-    steps = graph.build_modification_steps()
+    steps = build_steps(graph)
 
     assert len(steps) == 1
     step = steps[0]
@@ -128,7 +133,7 @@ def test_room_change_produces_room_modification(export_dbs) -> None:
     )
 
     _changes, graph = build_graph(export_dbs.project_id)
-    steps = graph.build_modification_steps()
+    steps = build_steps(graph)
 
     assert len(steps) == 1
     rooms_change = steps[0]["modifications"]["rooms"]
@@ -157,7 +162,7 @@ def test_teacher_change_produces_teacher_modification(export_dbs) -> None:
     )
 
     _changes, graph = build_graph(export_dbs.project_id)
-    steps = graph.build_modification_steps()
+    steps = build_steps(graph)
 
     teachers_change = steps[0]["modifications"]["teachers"]
     assert [t["teacher_acronym"] for t in teachers_change["added"]] == ["BB"]
@@ -185,7 +190,7 @@ def test_class_subject_change_produces_class_subject_modification(export_dbs) ->
     )
 
     _changes, graph = build_graph(export_dbs.project_id)
-    steps = graph.build_modification_steps()
+    steps = build_steps(graph)
 
     change = steps[0]["modifications"]["class_subjects"]
     assert [c["class_code"] for c in change["added"]] == ["1LEIC02"]
@@ -256,7 +261,7 @@ def test_exact_time_swap_is_classified_as_exchange(export_dbs) -> None:
     assert ordered[session_a] == "exchange"
     assert ordered[session_b] == "exchange"
 
-    steps = graph.build_modification_steps()
+    steps = build_steps(graph)
     assert {step["type"] for step in steps} == {"exchange"}
     # The two sessions belong to different blocks -> two grouped steps that
     # depend on each other.
@@ -314,7 +319,7 @@ def test_move_into_vacated_slot_depends_on_the_vacating_move(export_dbs) -> None
     )
 
     _changes, graph = build_graph(export_dbs.project_id)
-    steps = {step["session_ids"][0]: step for step in graph.build_modification_steps()}
+    steps = {step["session_ids"][0]: step for step in build_steps(graph)}
 
     assert list(steps) == [session_a, session_b]
     assert steps[session_a]["dependencies"] == []
@@ -336,7 +341,7 @@ def test_move_into_slot_vacated_on_another_day_depends_on_the_vacating_move(expo
     )
 
     _changes, graph = build_graph(export_dbs.project_id)
-    steps = {step["session_ids"][0]: step for step in graph.build_modification_steps()}
+    steps = {step["session_ids"][0]: step for step in build_steps(graph)}
 
     assert list(steps) == [session_a, session_b]
     assert steps[session_b]["dependencies"] == [session_a]
@@ -355,7 +360,7 @@ def test_move_into_tail_of_a_shortened_session_depends_on_it(export_dbs) -> None
     )
 
     _changes, graph = build_graph(export_dbs.project_id)
-    steps = {step["session_ids"][0]: step for step in graph.build_modification_steps()}
+    steps = {step["session_ids"][0]: step for step in build_steps(graph)}
 
     assert list(steps) == [session_a, session_b]
     assert steps[session_b]["dependencies"] == [session_a]
@@ -390,7 +395,7 @@ def test_recurring_block_moved_in_all_weeks_collapses_to_one_step(export_dbs) ->
         )
 
     _changes, graph = build_graph(export_dbs.project_id)
-    steps = graph.build_modification_steps()
+    steps = build_steps(graph)
 
     # Same block, same change in both weeks -> a single grouped step.
     assert len(steps) == 1
@@ -443,7 +448,7 @@ def test_partial_recurring_block_move_is_not_all_weeks(export_dbs) -> None:
     )
 
     _changes, graph = build_graph(export_dbs.project_id)
-    steps = graph.build_modification_steps()
+    steps = build_steps(graph)
 
     assert len(steps) == 1
     step = steps[0]

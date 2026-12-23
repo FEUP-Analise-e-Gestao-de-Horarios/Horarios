@@ -11,6 +11,10 @@ from pydantic import (
     model_serializer,
 )
 
+from src.projects.projects_db.schemas.class_ import ClassConflict
+from src.projects.projects_db.schemas.room import RoomConflict
+from src.projects.projects_db.schemas.teacher import TeacherConflict
+
 type ExportPrimitive = str | int | float | bool | date | UUID | None
 type ExportJsonValue = ExportPrimitive | list[ExportJsonValue] | dict[str, ExportJsonValue]
 
@@ -182,50 +186,12 @@ class ExportModificationStep(BaseModel):
     dependency_conflicts: dict[str, list[str]] = Field(default_factory=dict)
 
 
-class ExportConflictBase(BaseModel):
-    """Common timing and collision details for resource conflict rows."""
-
-    model_config = ConfigDict(from_attributes=True)
-
-    week: ExportString
-    weeks: list[ExportString] | None = None
-    weekday: ExportString
-    start_time: int
-    duration: int
-    collisions: int
-    session_ids: list[ExportString]
-    subject_labels: list[ExportString] = Field(default_factory=list)
-
-
-class ExportRoomConflict(ExportConflictBase):
-    """Expanded conflict row for a room resource."""
-
-    room_id: ExportString
-    room_name: ExportString
-
-
-class ExportTeacherConflict(ExportConflictBase):
-    """Expanded conflict row for a teacher resource."""
-
-    teacher_id: ExportString
-    teacher_number: int
-    teacher_acronym: ExportString
-    teacher_name: ExportString
-
-
-class ExportClassConflict(ExportConflictBase):
-    """Expanded conflict row for a class resource."""
-
-    class_id: ExportString
-    class_code: ExportString
-
-
 class ProjectExportPayload(BaseModel):
     """Exporter payload returned by the export endpoint."""
 
     added_removed_sessions: ExportAddedRemovedRecords[ExportSessionRecord]
-    rooms_conflicts: list[ExportRoomConflict] = Field(default_factory=list)
-    teacher_conflicts: list[ExportTeacherConflict] = Field(default_factory=list)
-    classes_conflicts: list[ExportClassConflict] = Field(default_factory=list)
+    rooms_conflicts: list[RoomConflict] = Field(default_factory=list)
+    teacher_conflicts: list[TeacherConflict] = Field(default_factory=list)
+    classes_conflicts: list[ClassConflict] = Field(default_factory=list)
     modification_steps: list[ExportModificationStep] = Field(default_factory=list)
     checked_item_keys: list[ExportString] = Field(default_factory=list)

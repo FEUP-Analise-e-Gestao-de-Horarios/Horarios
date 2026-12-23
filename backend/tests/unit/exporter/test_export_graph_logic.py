@@ -34,6 +34,11 @@ def make_graph(**attrs: object) -> ExportGraph:
 ROOM_SPEC = ResourceSpec("room", "room_ids", "rooms", "room_id")
 
 
+def build_steps(graph: ExportGraph) -> list[dict]:
+    """Build the modification steps and dump them as the JSON the API returns."""
+    return [step.model_dump(mode="json") for step in graph.build_modification_steps()]
+
+
 # ---------------------------------------------------------------------------
 # -- Change-shape predicates
 # ---------------------------------------------------------------------------
@@ -720,7 +725,7 @@ def test_build_modification_steps_single_move_step() -> None:
         dependency_graph=_independent_changes("a"),
     )
 
-    steps = graph.build_modification_steps()
+    steps = build_steps(graph)
 
     assert len(steps) == 1
     step = steps[0]
@@ -754,7 +759,7 @@ def test_build_modification_steps_groups_recurring_block_across_weeks() -> None:
         dependency_graph=_independent_changes("a", "b"),
     )
 
-    steps = graph.build_modification_steps()
+    steps = build_steps(graph)
 
     # Same block + same groupable change -> one grouped step across both weeks.
     assert len(steps) == 1
@@ -775,7 +780,7 @@ def test_build_modification_steps_partial_block_is_not_all_weeks() -> None:
         dependency_graph=_independent_changes("a"),
     )
 
-    steps = graph.build_modification_steps()
+    steps = build_steps(graph)
 
     assert steps[0]["applies_to_all_weeks"] is False
 
@@ -796,7 +801,7 @@ def test_build_modification_steps_distinct_changes_stay_separate() -> None:
         dependency_graph=_independent_changes("a", "b"),
     )
 
-    steps = graph.build_modification_steps()
+    steps = build_steps(graph)
 
     assert len(steps) == 2
     assert {tuple(step["session_ids"]) for step in steps} == {("a",), ("b",)}
@@ -829,7 +834,7 @@ def test_build_modification_steps_exchange_type_wins_within_group() -> None:
         dependency_graph=dependency_graph,
     )
 
-    steps = {step["original_block_id"]: step for step in graph.build_modification_steps()}
+    steps = {step["original_block_id"]: step for step in build_steps(graph)}
 
     assert steps["x"]["session_ids"] == ["a1", "a2"]
     assert steps["x"]["type"] == "exchange"

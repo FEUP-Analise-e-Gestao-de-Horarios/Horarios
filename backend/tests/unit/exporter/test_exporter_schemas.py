@@ -13,16 +13,13 @@ from pydantic import ValidationError
 from pytest import mark, raises
 
 from src.exporter.schemas import (
-    ExportClassConflict,
     ExportColumnChange,
     ExportModificationStep,
-    ExportRoomConflict,
     ExportRoomRelationChange,
     ExportSessionModifications,
     ExportSessionRecord,
     ExportSessionSnapshot,
     ExportSubjectSnapshot,
-    ExportTeacherConflict,
     ExportTeacherRelationChange,
     ExportTeacherSnapshot,
     ProjectExportPayload,
@@ -235,66 +232,6 @@ def test_modification_step_rejects_invalid_types(step_type: str) -> None:
 def test_modification_step_applies_to_all_weeks_defaults_to_none() -> None:
     step = ExportModificationStep.model_validate(_minimal_step())
     assert step.applies_to_all_weeks is None
-
-
-# ---------------------------------------------------------------------------
-# -- Conflict models
-# ---------------------------------------------------------------------------
-
-
-def test_room_conflict_defaults_subject_labels_and_optional_weeks() -> None:
-    conflict = ExportRoomConflict.model_validate(
-        {
-            "room_id": uuid.uuid7(),
-            "room_name": "B101",
-            "week": datetime.date(2026, 1, 5),
-            "weekday": WeekDay.MONDAY,
-            "start_time": 830,
-            "duration": 2,
-            "collisions": 2,
-            "session_ids": [uuid.uuid7(), uuid.uuid7()],
-        },
-    )
-    assert conflict.subject_labels == []
-    assert conflict.weeks is None
-    assert conflict.week == "2026-01-05"
-    assert conflict.weekday == "monday"
-    assert all(isinstance(sid, str) for sid in conflict.session_ids)
-
-
-def test_teacher_conflict_requires_teacher_number_int() -> None:
-    with raises(ValidationError):
-        ExportTeacherConflict.model_validate(
-            {
-                "teacher_id": "t1",
-                "teacher_number": "not-an-int",
-                "teacher_acronym": "AA",
-                "teacher_name": "Ada",
-                "week": "2026-01-05",
-                "weekday": "monday",
-                "start_time": 830,
-                "duration": 2,
-                "collisions": 2,
-                "session_ids": ["s1"],
-            },
-        )
-
-
-def test_class_conflict_coerces_identifiers() -> None:
-    conflict = ExportClassConflict.model_validate(
-        {
-            "class_id": 1,
-            "class_code": "1LEIC01",
-            "week": "2026-01-05",
-            "weekday": "monday",
-            "start_time": 830,
-            "duration": 2,
-            "collisions": 3,
-            "session_ids": ["s1", "s2", "s3"],
-        },
-    )
-    assert conflict.class_id == "1"
-    assert conflict.collisions == 3
 
 
 # ---------------------------------------------------------------------------

@@ -329,7 +329,7 @@ class ExportGraph:
         """Return a comparable key for one session's occupied time slots."""
         return (placement.time_slots, str(placement.weekday), str(placement.week))
 
-    def build_modification_steps(self) -> list[ExportGraphStep]:
+    def build_modification_steps(self) -> list[ExportModificationStep]:
         """Return export-ready modification steps with dependencies and session data."""
         dependencies = self.get_dependencies()
         dependency_conflicts = self.get_dependency_conflicts()
@@ -350,16 +350,13 @@ class ExportGraph:
             cast(list[SessionId], step["session_ids"]).append(session_id)
 
         return [
-            cast(
-                ExportGraphStep,
-                ExportModificationStep.model_validate(
-                    self.build_modification_step(
-                        cast(list[SessionId], step["session_ids"]),
-                        cast(str, step["type"]),
-                        dependencies,
-                        dependency_conflicts,
-                    ),
-                ).model_dump(mode="json"),
+            ExportModificationStep.model_validate(
+                self.build_modification_step(
+                    cast(list[SessionId], step["session_ids"]),
+                    cast(str, step["type"]),
+                    dependencies,
+                    dependency_conflicts,
+                ),
             )
             for step in grouped_steps.values()
         ]
