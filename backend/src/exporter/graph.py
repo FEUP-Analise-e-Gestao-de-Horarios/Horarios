@@ -34,7 +34,6 @@ from src.projects.projects_db.dao.database_diff_dao import (
     RecordChanges,
 )
 from src.projects.projects_db.dao.export_snapshot_dao import ExportSnapshotDAO, SessionSnapshot
-from src.projects.projects_db.schemas.weekday import WeekDay
 
 type FieldChange = ColumnChange | AddedRemovedRecords | None
 """How one field of a session changed, or ``None`` if it did not."""
@@ -147,7 +146,7 @@ class ExportGraph:
         """Build the current time placement for a session snapshot."""
         return TimePlacement(
             time_slots=get_time_slots(session_data["start_time"], session_data["duration"]),
-            weekday=WeekDay(session_data["weekday"]),
+            weekday=session_data["weekday"],
             week=session_data["week"],
         )
 
@@ -163,7 +162,7 @@ class ExportGraph:
                     self.get_old_value(changes, "start_time", session_data["start_time"]),
                     self.get_old_value(changes, "duration", session_data["duration"]),
                 ),
-                weekday=WeekDay(self.get_old_value(changes, "weekday", session_data["weekday"])),
+                weekday=self.get_old_value(changes, "weekday", session_data["weekday"]),
                 week=self.get_old_value(changes, "week", session_data["week"]),
             ),
             new=self.build_current_placement(session_data),
