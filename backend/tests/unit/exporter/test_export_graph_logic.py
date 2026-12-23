@@ -31,7 +31,7 @@ def make_graph(**attrs: object) -> ExportGraph:
     return graph
 
 
-ROOM_SPEC = ResourceSpec("rooms", "room_ids", "rooms", "room_id")
+ROOM_SPEC = ResourceSpec("room", "room_ids", "rooms", "room_id")
 
 
 # ---------------------------------------------------------------------------

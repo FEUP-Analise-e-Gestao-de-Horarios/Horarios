@@ -205,7 +205,7 @@ class ExportGraph:
         loaded for the changed sessions are all the occupancy the dependencies need.
         """
         occupancy: dict[str, ResourceOccupancy] = {
-            spec.graph_name: defaultdict(list) for spec in RESOURCE_SPECS
+            spec.kind: defaultdict(list) for spec in RESOURCE_SPECS
         }
 
         for session_id in self.changes:
@@ -218,7 +218,7 @@ class ExportGraph:
                 for resource in cast(tuple[Resource, ...], session_data[spec.session_field]):
                     for time_slot in placement.time_slots:
                         node = placement.node(resource, time_slot)
-                        occupancy[spec.graph_name][node].append(session_id)
+                        occupancy[spec.kind][node].append(session_id)
 
         return occupancy
 
@@ -250,7 +250,6 @@ class ExportGraph:
         dependency_graph.add_nodes_from(self.changes.keys())
 
         occupancy = self.get_current_occupancy()
-        resource_kinds = {"rooms": "room", "teachers": "teacher", "classes": "class"}
         for session_id, changes in self.changes.items():
             session_data = self.sessions_by_change_key.get(normalize_id(session_id))
             if session_data is None:
@@ -260,14 +259,14 @@ class ExportGraph:
             for spec in RESOURCE_SPECS:
                 resources = self.build_resource_movement(session_data, changes, spec)
                 for node in self.get_vacated_nodes(resources, time):
-                    for occupant_id in occupancy[spec.graph_name].get(node, ()):
+                    for occupant_id in occupancy[spec.kind].get(node, ()):
                         if occupant_id == session_id:
                             continue
 
                         if not dependency_graph.has_edge(session_id, occupant_id):
                             dependency_graph.add_edge(session_id, occupant_id, conflict_kinds=set())
                         dependency_graph.edges[session_id, occupant_id]["conflict_kinds"].add(
-                            resource_kinds[spec.graph_name],
+                            spec.kind,
                         )
 
         return dependency_graph

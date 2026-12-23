@@ -100,14 +100,14 @@ class ResourceMovement:
 class ResourceSpec:
     """Configuration for one resource kind."""
 
-    graph_name: str
+    kind: str
     session_field: str
     relation_field: str
     id_key: str
 
 
 RESOURCE_SPECS = (
-    ResourceSpec("rooms", "room_ids", "rooms", "room_id"),
-    ResourceSpec("teachers", "teacher_ids", "teachers", "teacher_id"),
-    ResourceSpec("classes", "class_ids", "class_subjects", "class_id"),
+    ResourceSpec("room", "room_ids", "rooms", "room_id"),
+    ResourceSpec("teacher", "teacher_ids", "teachers", "teacher_id"),
+    ResourceSpec("class", "class_ids", "class_subjects", "class_id"),
 )

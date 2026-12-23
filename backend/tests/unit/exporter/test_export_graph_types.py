@@ -163,23 +163,22 @@ def test_pairs_sorts_resources_by_string_form() -> None:
 
 
 def test_resource_specs_cover_rooms_teachers_and_classes() -> None:
-    by_name = {spec.graph_name: spec for spec in RESOURCE_SPECS}
-    assert set(by_name) == {"rooms", "teachers", "classes"}
+    assert {spec.kind for spec in RESOURCE_SPECS} == {"room", "teacher", "class"}
 
 
 @mark.parametrize(
-    ("graph_name", "session_field", "relation_field", "id_key"),
+    ("kind", "session_field", "relation_field", "id_key"),
     [
-        ("rooms", "room_ids", "rooms", "room_id"),
-        ("teachers", "teacher_ids", "teachers", "teacher_id"),
-        ("classes", "class_ids", "class_subjects", "class_id"),
+        ("room", "room_ids", "rooms", "room_id"),
+        ("teacher", "teacher_ids", "teachers", "teacher_id"),
+        ("class", "class_ids", "class_subjects", "class_id"),
     ],
 )
 def test_resource_spec_field_wiring(
-    graph_name: str,
+    kind: str,
     session_field: str,
     relation_field: str,
     id_key: str,
 ) -> None:
-    spec = next(s for s in RESOURCE_SPECS if s.graph_name == graph_name)
-    assert spec == ResourceSpec(graph_name, session_field, relation_field, id_key)
+    spec = next(s for s in RESOURCE_SPECS if s.kind == kind)
+    assert spec == ResourceSpec(kind, session_field, relation_field, id_key)
