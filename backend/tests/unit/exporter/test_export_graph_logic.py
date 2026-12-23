@@ -217,44 +217,38 @@ def test_build_resource_movement_unchanged_when_no_relation_diff() -> None:
 
 
 # ---------------------------------------------------------------------------
-# -- add_change_edges
+# -- get_vacated_nodes
 # ---------------------------------------------------------------------------
 
 
-def test_add_change_edges_records_moving_session_on_edge() -> None:
-    graph = nx.DiGraph()
-    resources = ResourceMovement(old=("r1",), new=("r1",))
-    time = TimeMovement(
-        old=TimePlacement(time_slots=(510,), weekday="monday", week="w"),
-        new=TimePlacement(time_slots=(600,), weekday="monday", week="w"),
-        changed=True,
+def _time_movement(old_slot: int, new_slot: int) -> TimeMovement:
+    return TimeMovement(
+        old=TimePlacement(time_slots=(old_slot,), weekday="monday", week="w"),
+        new=TimePlacement(time_slots=(new_slot,), weekday="monday", week="w"),
+        changed=old_slot != new_slot,
     )
 
-    ExportGraph.add_change_edges(graph, "sessA", resources, time, include_shared_resources=True)
 
-    old_node = ("r1", 510, "monday", "w")
-    new_node = ("r1", 600, "monday", "w")
-    assert graph.has_edge(old_node, new_node)
-    assert graph.edges[old_node, new_node]["ids"] == ["sessA"]
-    # Freshly created endpoint nodes start with empty occupancy.
-    assert graph.nodes[new_node]["ids"] == []
-
-
-def test_add_change_edges_appends_multiple_sessions_to_shared_edge() -> None:
-    graph = nx.DiGraph()
+def test_get_vacated_nodes_returns_old_slots_when_time_changed() -> None:
     resources = ResourceMovement(old=("r1",), new=("r1",))
-    time = TimeMovement(
-        old=TimePlacement(time_slots=(510,), weekday="monday", week="w"),
-        new=TimePlacement(time_slots=(600,), weekday="monday", week="w"),
-        changed=True,
-    )
 
-    ExportGraph.add_change_edges(graph, "A", resources, time, include_shared_resources=True)
-    ExportGraph.add_change_edges(graph, "B", resources, time, include_shared_resources=True)
+    nodes = ExportGraph.get_vacated_nodes(resources, _time_movement(510, 600))
 
-    old_node = ("r1", 510, "monday", "w")
-    new_node = ("r1", 600, "monday", "w")
-    assert graph.edges[old_node, new_node]["ids"] == ["A", "B"]
+    assert nodes == {("r1", 510, "monday", "w")}
+
+
+def test_get_vacated_nodes_returns_dropped_resource_when_only_resources_changed() -> None:
+    resources = ResourceMovement(old=("r1",), new=("r2",))
+
+    nodes = ExportGraph.get_vacated_nodes(resources, _time_movement(510, 510))
+
+    assert nodes == {("r1", 510, "monday", "w")}
+
+
+def test_get_vacated_nodes_empty_when_nothing_changed() -> None:
+    resources = ResourceMovement(old=("r1",), new=("r1",))
+
+    assert ExportGraph.get_vacated_nodes(resources, _time_movement(510, 510)) == set()
 
 
 # ---------------------------------------------------------------------------
@@ -262,56 +256,64 @@ def test_add_change_edges_appends_multiple_sessions_to_shared_edge() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _room_graph_with_move(
-    old_node: tuple,
-    new_node: tuple,
-    *,
-    moving: list[str],
-    occupying: list[str],
-) -> dict[str, nx.DiGraph]:
-    """Room resource graph: ``moving`` moves off ``old_node`` occupied by ``occupying``."""
-    graph = nx.DiGraph()
-    graph.add_node(old_node, ids=occupying)
-    graph.add_node(new_node, ids=[])
-    graph.add_edge(old_node, new_node, ids=moving)
-    return {"rooms": graph, "teachers": nx.DiGraph(), "classes": nx.DiGraph()}
+def _room_session(session_id: str, start_time: int, duration: int = 1) -> dict:
+    """Current snapshot of a session in room ``r1`` with no teachers or classes."""
+    return {
+        "id": session_id,
+        "start_time": start_time,
+        "duration": duration,
+        "weekday": "monday",
+        "week": "w",
+        "room_ids": ("r1",),
+        "teacher_ids": (),
+        "class_ids": (),
+    }
 
 
 def test_build_change_dependency_graph_links_mover_to_slot_occupant() -> None:
-    graph = make_graph(changes={"A": {}, "B": {}})
-    old_node = ("r1", 510, "monday", "w")
-    new_node = ("r1", 600, "monday", "w")
-    graphs = _room_graph_with_move(old_node, new_node, moving=["A"], occupying=["B"])
+    # A leaves 08:30 and B moves into it.
+    graph = make_graph(
+        changes={
+            "A": {"start_time": {"old": 830, "new": 1000}},
+            "B": {"start_time": {"old": 1130, "new": 830}},
+        },
+        sessions_by_change_key={"A": _room_session("A", 1000), "B": _room_session("B", 830)},
+    )
 
-    dependency_graph = graph.build_change_dependency_graph(graphs)
+    dependency_graph = graph.build_change_dependency_graph()
 
     assert set(dependency_graph.nodes) == {"A", "B"}
-    assert dependency_graph.has_edge("A", "B")
+    assert list(dependency_graph.edges) == [("A", "B")]
+    assert dependency_graph.edges["A", "B"]["conflict_kinds"] == {"room"}
 
 
 def test_build_change_dependency_graph_ignores_self_dependency() -> None:
-    graph = make_graph(changes={"A": {}})
-    old_node = ("r1", 510, "monday", "w")
-    new_node = ("r1", 600, "monday", "w")
-    # A both moves off and occupies the node: no self-edge should be created.
-    graphs = _room_graph_with_move(old_node, new_node, moving=["A"], occupying=["A"])
+    # A moves half an hour later, so it still occupies part of its old slot:
+    # no self-edge should be created.
+    graph = make_graph(
+        changes={"A": {"start_time": {"old": 830, "new": 900}}},
+        sessions_by_change_key={"A": _room_session("A", 900, duration=2)},
+    )
 
-    dependency_graph = graph.build_change_dependency_graph(graphs)
-
-    assert list(dependency_graph.edges) == []
-
-
-def test_build_change_dependency_graph_ignores_unchanged_occupants() -> None:
-    graph = make_graph(changes={"A": {}})
-    old_node = ("r1", 510, "monday", "w")
-    new_node = ("r1", 600, "monday", "w")
-    # The slot is occupied by an unchanged session "X" not in changes.
-    graphs = _room_graph_with_move(old_node, new_node, moving=["A"], occupying=["X"])
-
-    dependency_graph = graph.build_change_dependency_graph(graphs)
+    dependency_graph = graph.build_change_dependency_graph()
 
     assert list(dependency_graph.edges) == []
-    assert set(dependency_graph.nodes) == {"A"}
+
+
+def test_build_change_dependency_graph_skips_changes_without_snapshot() -> None:
+    # "X" is in the change set but has no current snapshot, so it cannot block A.
+    graph = make_graph(
+        changes={
+            "A": {"start_time": {"old": 830, "new": 1000}},
+            "X": {"start_time": {"old": 1130, "new": 830}},
+        },
+        sessions_by_change_key={"A": _room_session("A", 1000)},
+    )
+
+    dependency_graph = graph.build_change_dependency_graph()
+
+    assert list(dependency_graph.edges) == []
+    assert set(dependency_graph.nodes) == {"A", "X"}
 
 
 # ---------------------------------------------------------------------------

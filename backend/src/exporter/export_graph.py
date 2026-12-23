@@ -1,4 +1,5 @@
 import itertools
+from collections import defaultdict
 from datetime import timedelta
 from typing import cast
 from uuid import UUID
@@ -16,6 +17,8 @@ from src.exporter.export_graph_types import (
     GraphValue,
     Resource,
     ResourceMovement,
+    ResourceNode,
+    ResourceOccupancy,
     ResourceSpec,
     SessionChanges,
     SessionId,
@@ -88,39 +91,6 @@ class ExportGraph:
         return isinstance(change, dict) and (
             bool(change.get("added")) or bool(change.get("removed"))
         )
-
-    @staticmethod
-    def add_change_edges(
-        graph: nx.DiGraph,
-        session_id: SessionId,
-        resources: ResourceMovement,
-        time: TimeMovement,
-        include_shared_resources: bool,
-    ) -> None:
-        """Add directed movement edges for one session in a resource graph.
-
-        An edge from the old slot to the new slot means the session wants to
-        leave the old slot and occupy the new slot for that resource.
-        """
-        for old_resource, new_resource in resources.pairs(include_shared_resources):
-            for old_time_slot, new_time_slot in zip(
-                time.old.time_slots,
-                time.new.time_slots,
-                strict=False,
-            ):
-                old_node = time.old.node(old_resource, old_time_slot)
-                new_node = time.new.node(new_resource, new_time_slot)
-
-                if not graph.has_node(old_node):
-                    graph.add_node(old_node, ids=[])
-
-                if not graph.has_node(new_node):
-                    graph.add_node(new_node, ids=[])
-
-                if not graph.has_edge(old_node, new_node):
-                    graph.add_edge(old_node, new_node, ids=[])
-
-                graph.edges[old_node, new_node]["ids"].append(session_id)
 
     @staticmethod
     def get_relation_ids(
@@ -227,77 +197,52 @@ class ExportGraph:
             new=current_resources,
         )
 
-    def add_current_occupancy(self, graphs: dict[str, nx.DiGraph]) -> None:
-        """Record the resource slots each changed session occupies in the current timetable.
+    def get_current_occupancy(self) -> dict[str, ResourceOccupancy]:
+        """Return the changed sessions occupying each resource slot in the current timetable.
 
         Only another changed session can block a change, so the snapshots already
-        loaded for the changed sessions are all the occupancy the graphs need.
+        loaded for the changed sessions are all the occupancy the dependencies need.
         """
-        for session_data in self.sessions_by_change_key.values():
-            placement = self.build_current_placement(session_data)
-            for spec in RESOURCE_SPECS:
-                graph = graphs[spec.graph_name]
-                for resource in cast(tuple[Resource, ...], session_data[spec.session_field]):
-                    for time_slot in placement.time_slots:
-                        node = placement.node(resource, time_slot)
-                        if not graph.has_node(node):
-                            graph.add_node(node, ids=[])
+        occupancy: dict[str, ResourceOccupancy] = {
+            spec.graph_name: defaultdict(list) for spec in RESOURCE_SPECS
+        }
 
-                        graph.nodes[node]["ids"].append(session_data["id"])
-
-    def connect_nodes_according_to_changes(self, graphs: dict[str, nx.DiGraph]):
-        """Create movement edges for changed session times or resources.
-
-        The method updates the room, teacher, and class graphs in-place. If a
-        session also changed week or weekday, the edge starts at the old date
-        coordinates and ends at the current session coordinates. Resource-only
-        changes are represented as edges from old resources to new resources at
-        the same time coordinates.
-        """
-        for session_id, changes in self.changes.items():
-            session_data = self.sessions_by_change_key.get(
-                normalize_id(session_id),
-            )
+        for session_id in self.changes:
+            session_data = self.sessions_by_change_key.get(normalize_id(session_id))
             if session_data is None:
                 continue
 
-            time = self.build_time_movement(session_data, changes)
+            placement = self.build_current_placement(session_data)
             for spec in RESOURCE_SPECS:
-                resources = self.build_resource_movement(
-                    session_data,
-                    changes,
-                    spec,
-                )
-                self.add_change_edges_if_needed(
-                    graphs[spec.graph_name],
-                    session_data["id"],
-                    resources,
-                    time,
-                )
+                for resource in cast(tuple[Resource, ...], session_data[spec.session_field]):
+                    for time_slot in placement.time_slots:
+                        node = placement.node(resource, time_slot)
+                        occupancy[spec.graph_name][node].append(session_id)
 
-    def add_change_edges_if_needed(
-        self,
-        graph: nx.DiGraph,
-        session_id: SessionId,
-        resources: ResourceMovement,
-        time: TimeMovement,
-    ) -> None:
-        """Add graph edges when either time coordinates or resources changed."""
+        return occupancy
+
+    @staticmethod
+    def get_vacated_nodes(resources: ResourceMovement, time: TimeMovement) -> set[ResourceNode]:
+        """Return the old resource slots a session leaves for one resource kind.
+
+        A session that changed week, weekday, or time leaves its old slots for
+        every old resource. A session that only changed resources leaves the
+        slots of the resources it no longer uses.
+        """
         if not time.changed and not resources.changed:
-            return
+            return set()
 
-        self.add_change_edges(
-            graph,
-            session_id,
-            resources,
-            time,
-            include_shared_resources=time.changed,
-        )
+        return {
+            time.old.node(old_resource, old_time_slot)
+            for old_resource, _new_resource in resources.pairs(time.changed)
+            for old_time_slot, _new_time_slot in zip(
+                time.old.time_slots,
+                time.new.time_slots,
+                strict=False,
+            )
+        }
 
-    def build_change_dependency_graph(
-        self,
-        graphs: dict[str, nx.DiGraph],
-    ) -> nx.DiGraph:
+    def build_change_dependency_graph(self) -> nx.DiGraph:
         """Build a graph where each node is a changed session.
 
         Edge direction is ``moving_change -> blocking_change``: if session A
@@ -305,47 +250,28 @@ class ExportGraph:
         depends on B moving first. Cycles therefore represent exchanges.
         """
         dependency_graph = nx.DiGraph()
-        change_key_by_session_id = {
-            normalize_id(session_id): session_id for session_id in self.changes
-        }
-
         dependency_graph.add_nodes_from(self.changes.keys())
 
+        occupancy = self.get_current_occupancy()
         resource_kinds = {"rooms": "room", "teachers": "teacher", "classes": "class"}
-        for graph_name, resource_graph in graphs.items():
-            for old_node, _new_node, edge_data in resource_graph.edges(data=True):
-                moving_sessions = edge_data.get("ids", [])
-                final_slot_sessions = resource_graph.nodes[old_node].get("ids", [])
+        for session_id, changes in self.changes.items():
+            session_data = self.sessions_by_change_key.get(normalize_id(session_id))
+            if session_data is None:
+                continue
 
-                for moving_session_id in moving_sessions:
-                    moving_change_key = change_key_by_session_id.get(
-                        normalize_id(moving_session_id),
-                    )
-                    if moving_change_key is None:
-                        continue
-
-                    for final_slot_session_id in final_slot_sessions:
-                        final_slot_change_key = change_key_by_session_id.get(
-                            normalize_id(final_slot_session_id),
-                        )
-                        if (
-                            final_slot_change_key is None
-                            or final_slot_change_key == moving_change_key
-                        ):
+            time = self.build_time_movement(session_data, changes)
+            for spec in RESOURCE_SPECS:
+                resources = self.build_resource_movement(session_data, changes, spec)
+                for node in self.get_vacated_nodes(resources, time):
+                    for occupant_id in occupancy[spec.graph_name].get(node, ()):
+                        if occupant_id == session_id:
                             continue
 
-                        if not dependency_graph.has_edge(
-                            moving_change_key,
-                            final_slot_change_key,
-                        ):
-                            dependency_graph.add_edge(
-                                moving_change_key,
-                                final_slot_change_key,
-                                conflict_kinds=set(),
-                            )
-                        dependency_graph.edges[moving_change_key, final_slot_change_key][
-                            "conflict_kinds"
-                        ].add(resource_kinds[graph_name])
+                        if not dependency_graph.has_edge(session_id, occupant_id):
+                            dependency_graph.add_edge(session_id, occupant_id, conflict_kinds=set())
+                        dependency_graph.edges[session_id, occupant_id]["conflict_kinds"].add(
+                            resource_kinds[spec.graph_name],
+                        )
 
         return dependency_graph
 
@@ -689,18 +615,10 @@ class ExportGraph:
 
         return ordered
 
-    def build_graph(self) -> dict[str, nx.DiGraph]:
-        """Build resource graphs and cache the resulting change dependency graph.
-
-        Returns:
-            A dictionary with room, teacher, and class resource graphs.
-        """
-        graphs = {spec.graph_name: nx.DiGraph() for spec in RESOURCE_SPECS}
-
-        self.add_current_occupancy(graphs)
-        self.connect_nodes_according_to_changes(graphs)
-        self.dependency_graph = self.build_change_dependency_graph(graphs)
-        return graphs
+    def build_graph(self) -> nx.DiGraph:
+        """Build and cache the change dependency graph."""
+        self.dependency_graph = self.build_change_dependency_graph()
+        return self.dependency_graph
 
     def get_dependencies(
         self,

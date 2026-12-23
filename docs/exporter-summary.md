@@ -135,8 +135,8 @@ To do that, `ExportGraph`:
 - loads all weeks that belong to the original recurring block of each changed session;
 - builds movement information for time and resources;
 - records which resource slots the changed sessions occupy in the current timetable;
-- builds dependency graphs over rooms, teachers, and classes;
-- condenses those graphs into ordered change groups.
+- builds a dependency graph between the changed sessions;
+- condenses that graph into ordered change groups.
 
 #### Session snapshots and occupancy
 
@@ -155,7 +155,7 @@ Internally, it also keeps normalized room, teacher, and class ids so graph const
 
 Occupancy needs no query of its own. Only another changed session can block a change, so the current snapshots of the changed sessions already say who ends up in each resource/time slot.
 
-#### Movement edges
+#### Vacated slots
 
 For each changed session, the exporter reconstructs:
 
@@ -163,17 +163,14 @@ For each changed session, the exporter reconstructs:
 - the new time placement from the current snapshot;
 - the old and new resource sets for rooms, teachers, and classes.
 
-It then creates directed movement edges inside three resource graphs:
+From those it works out, separately for rooms, teachers, and classes, which resource/time slots the session vacates:
 
-- room graph;
-- teacher graph;
-- class graph.
-
-An edge encodes that a session is leaving one occupied slot and wants to occupy another slot for that resource.
+- a session that changed week, weekday, or time leaves its old slots for every old resource;
+- a session that only changed resources leaves the slots of the resources it no longer uses.
 
 #### Dependency graph
 
-After the resource graphs are built, the exporter derives a session-level dependency graph.
+The exporter then links each changed session to the changed sessions that end up in the slots it vacates, giving a session-level dependency graph. Each link records whether a room, a teacher, or a class causes it.
 
 The edge direction is:
 

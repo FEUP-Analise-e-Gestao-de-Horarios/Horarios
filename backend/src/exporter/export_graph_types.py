@@ -15,6 +15,7 @@ type SessionChanges = dict[str, GraphValue]
 type DependencyMap = dict[SessionId, list[SessionId]]
 type DependencyConflictMap = dict[SessionId, dict[SessionId, list[str]]]
 type OrderedModification = tuple[SessionId, str]
+type ResourceOccupancy = dict[ResourceNode, list[SessionId]]
 type ExportGraphStep = dict[str, GraphValue]
 
 
@@ -42,7 +43,7 @@ class TimeMovement:
 
 @dataclass(frozen=True)
 class ResourceMovement:
-    """Old and new resources for one resource graph."""
+    """Old and new resources for one resource kind."""
 
     old: tuple[Resource, ...]
     new: tuple[Resource, ...]
@@ -98,7 +99,7 @@ class ResourceMovement:
 
 @dataclass(frozen=True)
 class ResourceSpec:
-    """Configuration for one resource graph."""
+    """Configuration for one resource kind."""
 
     graph_name: str
     session_field: str
