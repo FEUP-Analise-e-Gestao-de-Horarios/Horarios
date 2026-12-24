@@ -48,6 +48,7 @@ class Session(Base):
     )
     session_class_subjects: Mapped[list[SessionClassSubject]] = relationship(
         back_populates="session",
+        cascade="all, delete-orphan",
     )
 
     def __str__(self) -> str:

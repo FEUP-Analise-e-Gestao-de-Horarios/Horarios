@@ -13,7 +13,10 @@ tests/
   factories.py           # make_* row builders for the per-project SQLAlchemy DB
   unit/                  # fast, pure-logic tests — no DB, no HTTP
     ingestion/           # scraper + HTML parser tests (built HTML, no network)
+    exporter/            # exporter graph and schemas logic
   integration/           # real HTTP requests through the Django test client
+    conftest.py          # export_dbs / dbs fixtures (initial + general project DBs)
+    _export_seed.py      # fixed-id reference data + session seeding for the exporter
 ```
 
 - **Unit** tests import a module and assert on its behavior directly. They do
@@ -24,10 +27,29 @@ tests/
   each parser expects (indexed tables, the weekday header row, `td_tipologia_*`
   session cells, ...), so no captured pages or network are needed. The scraper
   tests swap in a fake `requests.Session`.
+- **Exporter unit** tests (`unit/exporter/`) cover `src.exporter` as pure logic:
+  the graph utilities/types, the `ExportGraph` algorithm and the pydantic schemas.
+  `test_graph_logic.py` builds its inputs from a scenario ("this session was
+  booked like this and then changed like that") in the exact shape the database
+  queries produce, and checks the resulting steps.
 - **Integration** tests drive endpoints end to end via the Django test client,
   backed by a real, seeded, per-project SQLite file. Example:
   `integration/test_smoke_endpoint.py`. `integration/test_ingestion_manager.py`
   drives the whole `IngestionManager` pipeline with only the `Scraper` faked.
+  The exporter is covered layer by layer, each against real initial and general
+  databases. `export_dbs` provisions *both* files empty; `dbs` is the same with
+  the reference rows of `_export_seed.py` already in each.
+  - the queries: `test_database_diff_dao.py`, `test_session_dao_export.py`,
+    `test_export_snapshot_dao.py`, `test_conflict_detection.py`,
+    `test_export_checklist_dao.py` and `test_base_dao.py`;
+  - `ExportGraph` fed by those queries: `test_export_graph_pipeline.py`;
+  - the endpoints: `test_export_endpoint.py` (`GET /export/`, pinning the whole
+    JSON payload), `test_export_checklist_endpoint.py`,
+    `test_export_session_context_endpoint.py` and
+    `test_session_delete_endpoint.py`.
+
+A test marked `xfail(strict=True)` describes behaviour that is known to be wrong
+today. Fixing the code makes it fail until the marker is removed.
 
 ## How to run
 

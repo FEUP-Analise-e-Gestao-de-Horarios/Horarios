@@ -2,6 +2,8 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
+from src.projects.projects_db.schemas.conflict import ResourceConflict
+
 
 class RoomStats(BaseModel):
     id: UUID
@@ -13,3 +15,8 @@ class RoomStats(BaseModel):
 
     sessions: int
     red_blocks: int
+
+
+class RoomConflict(ResourceConflict):
+    room_id: UUID
+    room_name: str

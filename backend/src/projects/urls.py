@@ -2,6 +2,11 @@ from django.urls import include, path
 
 from src.projects.views.classes import ProjectClassesView, ProjectClassView
 from src.projects.views.degrees import ProjectDegreesView, ProjectDegreeView
+from src.projects.views.export import (
+    ProjectExportChecklistView,
+    ProjectExportSessionContextView,
+    ProjectExportView,
+)
 from src.projects.views.parallel_blocks import (
     ProjectParallelBlockCandidateView,
     ProjectParallelBlockGroupsView,
@@ -74,6 +79,12 @@ parallel_block_patterns = [
     path("confirmations/", include(parallel_confirmation_patterns)),
 ]
 
+export_patterns = [
+    path("", ProjectExportView.as_view()),
+    path("checklist", ProjectExportChecklistView.as_view()),
+    path("session-context", ProjectExportSessionContextView.as_view()),
+]
+
 project_patterns = [
     path("stats", ProjectStatsView.as_view()),
     path("rooms/", include(room_patterns)),
@@ -84,6 +95,7 @@ project_patterns = [
     path("classes/", include(class_patterns)),
     path("sessions/", include(session_patterns)),
     path("parallel-blocks/", include(parallel_block_patterns)),
+    path("export/", include(export_patterns)),
 ]
 
 urlpatterns = [

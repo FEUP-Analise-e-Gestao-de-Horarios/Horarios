@@ -10,5 +10,7 @@ export const ROUTES = {
   ROOM_DETAIL: "/projects/:projectId/dashboard/rooms/:roomId",
   SUBJECT_DETAIL: "/projects/:projectId/dashboard/subjects/:subjectId",
   CLASS_DETAIL: "/projects/:projectId/dashboard/classes/:classId",
+  EXPORT: "/projects/:projectId/export",
+  EXPORT_SESSION_CONTEXT: "/projects/:projectId/export/session",
   PARALLEL_SESSIONS: "/projects/:projectId/parallel-sessions",
 } as const;

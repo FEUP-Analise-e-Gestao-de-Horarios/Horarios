@@ -100,7 +100,7 @@ class ProjectSessionsView(View):
 
 
 class ProjectSessionView(View):
-    """API endpoint: update a single session."""
+    """API endpoint: update or delete a single session."""
 
     @require_auth
     @require_project
@@ -201,3 +201,19 @@ class ProjectSessionView(View):
                     data=SessionDetails.from_session(target),
                 ).model_dump(),
             )
+
+    @require_auth
+    @require_project
+    def delete(self, request: HttpRequest, project_id: int, session_id: UUID) -> HttpResponse:
+        with get_project_session(general_db(project_id)) as db_session:
+            if not SessionDAO(db_session).delete_by_id(session_id):
+                return SessionNotFoundResponse(f"Session not found: {session_id}.")
+
+            db_session.commit()
+
+        return JsonResponse(
+            SuccessResponse(
+                message="Session deleted successfully",
+                data=None,
+            ).model_dump(),
+        )

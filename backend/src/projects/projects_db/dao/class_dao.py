@@ -5,12 +5,17 @@ from sqlalchemy import distinct, func, select
 from sqlalchemy.orm import Session as DBSession
 
 from src.projects.projects_db.dao.base_dao import BaseDAO
+from src.projects.projects_db.dao.conflict_resource_dao import (
+    ConflictResourceColumn,
+    ConflictResourceDAO,
+    ConflictResourceSpec,
+)
 from src.projects.projects_db.models import (
     Class,
     SessionClassSubject,
 )
 from src.projects.projects_db.models._secondary_tables import session_teachers
-from src.projects.projects_db.schemas.class_ import ClassStats
+from src.projects.projects_db.schemas.class_ import ClassConflict, ClassStats
 
 
 class ClassDAO(BaseDAO[Class]):
@@ -126,3 +131,24 @@ class ClassDAO(BaseDAO[Class]):
         rows = self.session.execute(stmt).all()
 
         return [ClassStats.model_validate(row, from_attributes=True) for row in rows]
+
+    def get_conflicting_slots(self) -> list[ClassConflict]:
+        """Return overlapping class allocations grouped into conflict windows.
+
+        Each result represents one overlapping window for a class on a given
+        week and weekday. The returned ``start_time`` and ``duration`` span the
+        full conflicting window, and ``session_ids`` contains every session in
+        that overlap cluster.
+        """
+        rows = ConflictResourceDAO(self.session).get_conflicting_slots(
+            ConflictResourceSpec(
+                model=Class,
+                id_column=ConflictResourceColumn("class_id", Class.id),
+                identifying_columns=(ConflictResourceColumn("class_code", Class.code),),
+                link=SessionClassSubject,
+                link_resource_column=SessionClassSubject.class_id,
+                link_session_column=SessionClassSubject.session_id,
+            ),
+        )
+
+        return [ClassConflict.model_validate(row) for row in rows]
