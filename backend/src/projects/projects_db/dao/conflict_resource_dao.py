@@ -10,6 +10,7 @@ from src.projects.projects_db.base import Base
 from src.projects.projects_db.models.session import Session as SessionModel
 from src.projects.projects_db.models.session_class_subject import SessionClassSubject
 from src.projects.projects_db.models.subject import Subject
+from src.projects.projects_db.schemas.weekday import WeekDay
 
 type ConflictRecord = dict[str, Any]
 """One conflict window being assembled, keyed by the names used in the conflict payload."""
@@ -204,7 +205,7 @@ class ConflictResourceDAO:
             key=lambda conflict: (
                 *(str(conflict[column.alias]) for column in identity_columns),
                 conflict["week"],
-                str(conflict["weekday"]),
+                list(WeekDay).index(conflict["weekday"]),
                 int(conflict["start_time"]),
                 int(conflict["duration"]),
             ),

@@ -507,10 +507,6 @@ def test_conflicts_of_a_resource_are_ordered_by_week_weekday_and_start_time(
     ]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="conflicts are sorted by weekday name, so Friday is listed before Monday",
-)
 def test_conflicts_of_a_week_run_from_monday_to_saturday(seeded_db: Session) -> None:
     for number, weekday in enumerate(reversed(WeekDay)):
         _seed(seeded_db, 2 * number + 1, 830, weekday=weekday)
